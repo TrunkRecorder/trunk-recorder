@@ -51,6 +51,15 @@ tps_decoder_sink_impl::make(unsigned int sample_rate, decoder_callback callback)
   return gnuradio::get_initial_sptr(new tps_decoder_sink_impl(sample_rate, callback));
 }
 
+gr::blocks::copy::sptr tps_decoder_sink_impl::make_valve() {
+  gr::blocks::copy::sptr v = gr::blocks::copy::make(sizeof(float));
+  v->set_enabled(false);
+  // A closed valve writes nothing, so it would keep every tag copied to its
+  // output (see tests/tag_retention). The TPS decoder reads no tags.
+  v->set_tag_propagation_policy(gr::block::TPP_DONT);
+  return v;
+}
+
 tps_decoder_sink_impl::tps_decoder_sink_impl(unsigned int sample_rate, decoder_callback callback)
     : hier_block2("tps_decoder_sink_impl",
                   io_signature::make(1, 1, sizeof(float)),
@@ -58,8 +67,7 @@ tps_decoder_sink_impl::tps_decoder_sink_impl(unsigned int sample_rate, decoder_c
       d_callback(callback) {
   rx_queue = gr::msg_queue::make(100);
 
-  valve = gr::blocks::copy::make(sizeof(float));
-  valve->set_enabled(false);
+  valve = make_valve();
 
   initialize_p25();
 }
