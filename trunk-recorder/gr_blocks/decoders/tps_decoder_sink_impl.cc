@@ -54,6 +54,9 @@ tps_decoder_sink_impl::make(unsigned int sample_rate, decoder_callback callback)
 gr::blocks::copy::sptr tps_decoder_sink_impl::make_valve() {
   gr::blocks::copy::sptr v = gr::blocks::copy::make(sizeof(float));
   v->set_enabled(false);
+  // A closed valve writes nothing, so it would keep every tag copied to its
+  // output (see tests/tag_retention). The TPS decoder reads no tags.
+  v->set_tag_propagation_policy(gr::block::TPP_DONT);
   return v;
 }
 

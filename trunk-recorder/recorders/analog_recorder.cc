@@ -16,7 +16,13 @@ gr::analog::pwr_squelch_ff::sptr analog_recorder::make_silence_gate() {
   //  based on squelch code form ham2mon
   // set low -200 since its after demod and its just gate for previous squelch so that the audio
   // recording doesn't contain blank spaces between transmissions
-  return gr::analog::pwr_squelch_ff::make(-200, 0.01, 0, true);
+  gr::analog::pwr_squelch_ff::sptr gate = gr::analog::pwr_squelch_ff::make(-200, 0.01, 0, true);
+  // The gate drops samples, so tags copied to its output sit ahead of what it
+  // has written and the set it holds grows with uptime (see
+  // tests/tag_retention). Nothing downstream needs tags from before the gate;
+  // its own squelch tags still go out.
+  gate->set_tag_propagation_policy(gr::block::TPP_DONT);
+  return gate;
 }
 
 std::vector<float> design_filter(double interpolation, double deci) {
