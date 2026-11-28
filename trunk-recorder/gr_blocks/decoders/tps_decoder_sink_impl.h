@@ -67,6 +67,7 @@ public:
   gr::msg_queue::sptr rx_queue;
 
   static sptr make(unsigned int sample_rate, decoder_callback callback);
+  static gr::blocks::copy::sptr make_valve();
 
   tps_decoder_sink_impl(unsigned int sample_rate, decoder_callback callback);
 

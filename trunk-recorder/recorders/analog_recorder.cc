@@ -12,6 +12,13 @@ using namespace std;
 bool analog_recorder::logging = false;
 // static int rec_counter = 0;
 
+gr::analog::pwr_squelch_ff::sptr analog_recorder::make_silence_gate() {
+  //  based on squelch code form ham2mon
+  // set low -200 since its after demod and its just gate for previous squelch so that the audio
+  // recording doesn't contain blank spaces between transmissions
+  return gr::analog::pwr_squelch_ff::make(-200, 0.01, 0, true);
+}
+
 std::vector<float> design_filter(double interpolation, double deci) {
   float beta = 5.0;
   float trans_width = 0.5 - 0.4;
@@ -136,10 +143,7 @@ analog_recorder::analog_recorder(Source *src, System *system, Recorder_Type type
   prefilter = xlat_channelizer::make(input_rate, samp_per_sym, system_channel_rate / samp_per_sym, bandwidth, center_freq, true);
   prefilter->set_analog_squelch(true);
 
-  //  based on squelch code form ham2mon
-  // set low -200 since its after demod and its just gate for previous squelch so that the audio
-  // recording doesn't contain blank spaces between transmissions
-  squelch_two = gr::analog::pwr_squelch_ff::make(-200, 0.01, 0, true);
+  squelch_two = make_silence_gate();
 
   if (use_tone_squelch) {
     tone_squelch = gr::analog::ctcss_squelch_ff::make(system_channel_rate, this->tone_freq, 0.01, 0, 0, false);

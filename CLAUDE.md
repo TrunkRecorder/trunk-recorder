@@ -16,7 +16,7 @@ The `tb` (`gr::top_block_sptr`) is the GNU Radio flow graph that runs while `mon
 
 ## Build and run
 
-There is no in-tree test suite or linter target. The standard build is:
+There is no in-tree test suite or linter target; the one regression test, in [tests/tag_retention/](tests/tag_retention/), is opt-in (`cmake -DBUILD_TESTS=ON ..`, then `make && ctest`). The standard build is:
 
 ```bash
 mkdir -p build && cd build
@@ -53,7 +53,8 @@ CI ([.github/workflows/main.yml](.github/workflows/main.yml)) only does a Docker
 | [docs/](docs/) | User-facing docs published to trunkrecorder.com (frontmatter with `sidebar_label`) |
 | [docs/Notes/](docs/Notes/) | Developer notes — call handling, states, plugin internals, status JSON |
 | [examples/](examples/) | Sample `config-*.json`, talkgroup CSVs, systemd unit, helper scripts |
-| [tests/mqtt/](tests/mqtt/) | The only thing in `tests/` — a small MQTT test plugin, not a unit-test framework |
+| [tests/mqtt/](tests/mqtt/) | A small MQTT test plugin, not a unit-test framework |
+| [tests/tag_retention/](tests/tag_retention/) | Opt-in regression test (`-DBUILD_TESTS=ON`): blocks that drop samples must not keep tags |
 
 `ARCHITECTURE_REVIEW.md` (root) is a candid review of the core's accumulated complexity and is worth reading before any non-trivial refactor — it identifies the string-based system dispatch, the `Source` recorder-vector zoo, the god `System` interface, and the `monitor_messages()` mega-loop as the main pain points.
 
