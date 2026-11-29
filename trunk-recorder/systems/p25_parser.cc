@@ -574,12 +574,7 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     }
   } else if (opcode == 0x04) { //  Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT)
                                // unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    // unsigned long opts  = bitset_shift_mask(tsbk,72,0xff);
-    bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
-    bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
-    bool duplex = (bool)bitset_shift_mask(tsbk, 72, 0x20);
-    bool mode = (bool)bitset_shift_mask(tsbk, 72, 0x10);
-    int priority = bitset_shift_mask(tsbk, 72, 0x07);
+    // The abbreviated format has no Service Options; octets 2-3 are the Channel.
     unsigned long ch = bitset_shift_mask(tsbk, 64, 0xffff);
     unsigned long f = channel_id_to_frequency(ch, sys_num);
     unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
@@ -589,11 +584,6 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     message.freq = f;
     message.talkgroup = ta;
     message.source = sa;
-    message.emergency = emergency;
-    message.encrypted = encrypted;
-    message.duplex = duplex;
-    message.mode = mode;
-    message.priority = priority;
     if (get_tdma_slot(ch, sys_num) >= 0) {
       message.phase2_tdma = true;
       message.tdma_slot = get_tdma_slot(ch, sys_num);
