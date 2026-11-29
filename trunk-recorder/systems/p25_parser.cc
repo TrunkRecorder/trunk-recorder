@@ -304,10 +304,10 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     bool dup = (bool)bitset_shift_mask(header, 24, 0x20);
     bool mod = (bool)bitset_shift_mask(header, 24, 0x10);
     int pri = bitset_shift_mask(header, 24, 0x07);
-    unsigned long ch = bitset_shift_mask(header, 16, 0xffff); /// ????
+    unsigned long ch = bitset_shift_mask(mbt_data, 96, 0xffff); // first data block octets 10-11, Channel (T)
     unsigned long f = channel_id_to_frequency(ch, sys_num);
     unsigned long sa = bitset_shift_mask(header, 48, 0xffffff);
-    unsigned long ta = bitset_shift_mask(mbt_data, 24, 0xffffff);
+    unsigned long ta = bitset_shift_mask(mbt_data, 112, 0xffffff); // first data block octets 7-9, Target Address
 
     message.message_type = UU_V_GRANT;
     message.freq = f;
