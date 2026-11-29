@@ -304,10 +304,10 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     bool dup = (bool)bitset_shift_mask(header, 24, 0x20);
     bool mod = (bool)bitset_shift_mask(header, 24, 0x10);
     int pri = bitset_shift_mask(header, 24, 0x07);
-    unsigned long ch = bitset_shift_mask(header, 16, 0xffff); /// ????
+    unsigned long ch = bitset_shift_mask(mbt_data, 96, 0xffff); // first data block octets 10-11, Channel (T)
     unsigned long f = channel_id_to_frequency(ch, sys_num);
     unsigned long sa = bitset_shift_mask(header, 48, 0xffffff);
-    unsigned long ta = bitset_shift_mask(mbt_data, 24, 0xffffff);
+    unsigned long ta = bitset_shift_mask(mbt_data, 112, 0xffffff); // first data block octets 7-9, Target Address
 
     message.message_type = UU_V_GRANT;
     message.freq = f;
@@ -574,12 +574,7 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     }
   } else if (opcode == 0x04) { //  Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT)
                                // unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    // unsigned long opts  = bitset_shift_mask(tsbk,72,0xff);
-    bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
-    bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
-    bool duplex = (bool)bitset_shift_mask(tsbk, 72, 0x20);
-    bool mode = (bool)bitset_shift_mask(tsbk, 72, 0x10);
-    int priority = bitset_shift_mask(tsbk, 72, 0x07);
+    // The abbreviated format has no Service Options; octets 2-3 are the Channel.
     unsigned long ch = bitset_shift_mask(tsbk, 64, 0xffff);
     unsigned long f = channel_id_to_frequency(ch, sys_num);
     unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
@@ -589,11 +584,6 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     message.freq = f;
     message.talkgroup = ta;
     message.source = sa;
-    message.emergency = emergency;
-    message.encrypted = encrypted;
-    message.duplex = duplex;
-    message.mode = mode;
-    message.priority = priority;
     if (get_tdma_slot(ch, sys_num) >= 0) {
       message.phase2_tdma = true;
       message.tdma_slot = get_tdma_slot(ch, sys_num);
