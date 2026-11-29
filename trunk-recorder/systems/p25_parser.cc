@@ -1175,6 +1175,11 @@ std::vector<TrunkMessage> P25Parser::parse_message(gr::message::sptr msg, System
       }
     }
     mbt_data <<= 32; // for missing crc
+    unsigned long fmt = bitset_shift_mask(header, 88, 0x1f);
+    if (fmt != 0x17) { // only the Alternate MBT format carries the opcode in header octet 7
+      BOOST_LOG_TRIVIAL(debug) << "MBT: format $" << std::hex << fmt << " not decoded";
+      return messages;
+    }
     unsigned long opcode = bitset_shift_mask(header, 32, 0x3f);
     unsigned long link_id = bitset_shift_mask(header, 48, 0xffffff);
     /*BOOST_LOG_TRIVIAL(debug) << "RAW  Data    " <<b;
