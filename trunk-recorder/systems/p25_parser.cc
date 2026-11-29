@@ -572,7 +572,7 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
       message.meta = os.str();
       BOOST_LOG_TRIVIAL(debug) << os.str();
     }
-  } else if (opcode == 0x04) { //  Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT)
+  } else if ((opcode == 0x04) && (bitset_shift_mask(tsbk, 80, 0xff) == 0)) { //  Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT), standard MFID only
                                // unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
     // unsigned long opts  = bitset_shift_mask(tsbk,72,0xff);
     bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
@@ -629,7 +629,7 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
 
       BOOST_LOG_TRIVIAL(debug) << "tsbk05\tUnit To Unit Answer Request\tsa " << sa << "\tSource ID: " << si;
     }
-  } else if (opcode == 0x06) { //  Unit to Unit Voice Channel Grant Update (UU_V_CH_GRANT_UPDT)
+  } else if ((opcode == 0x06) && (bitset_shift_mask(tsbk, 80, 0xff) == 0)) { //  Unit to Unit Voice Channel Grant Update (UU_V_CH_GRANT_UPDT), standard MFID only
     // unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
     //  unsigned long opts  = bitset_shift_mask(tsbk,72,0xff);
 
