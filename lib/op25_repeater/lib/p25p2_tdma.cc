@@ -969,7 +969,7 @@ void p25p2_tdma::handle_4V2V_ess(const uint8_t dibits[])
 
 		ec = rs28.decode(ESS_B, ESS_A);
 
-		if ((ec >= 0) && (ec <= 14)) { // upper limit 14 corrections
+		if ((ec >= 0) && (ec <= 13)) { // upper limit 13 corrections: refuse a decode that uses all 28 parity hexbits
 			next_algid = (ESS_B[0] << 2) + (ESS_B[1] >> 4);
 			next_keyid = ((ESS_B[1] & 15) << 12) + (ESS_B[2] << 6) + ESS_B[3]; 
 
