@@ -802,6 +802,20 @@ void System_impl::update_active_talkgroup_patches(PatchData patch_data) {
   std::time_t update_time = std::time(nullptr);
   bool new_flag = true;
 
+  // A talkgroup is in only one regroup at a time (TIA-102.AABH 2.2.2.4; for MOT_GRG_ADD_CMD, 3.2.2 c), so one
+  // that is now patched into this supergroup has left any other: drop it there instead of waiting for it to go stale.
+  unsigned long members[] = {patch_data.ga1, patch_data.ga2, patch_data.ga3};
+  BOOST_FOREACH (auto &patch, talkgroup_patches) {
+    if (patch.first == patch_data.sg) {
+      continue;
+    }
+    for (unsigned long tg : members) {
+      if ((tg != 0) && (tg != patch_data.sg) && (tg != patch.first)) {
+        patch.second.erase(tg);
+      }
+    }
+  }
+
   BOOST_FOREACH (auto &patch, talkgroup_patches) {
     if (patch.first == patch_data.sg) {
       new_flag = false;
