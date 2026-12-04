@@ -743,23 +743,20 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
   } else if (opcode == 0x29) { // Secondary Control Channel Broadcast - Explicit
     unsigned long rfid = bitset_shift_mask(tsbk, 72, 0xff);
     unsigned long stid = bitset_shift_mask(tsbk, 64, 0xff);
+    // TIA-102.AABC-D 6.2.28: one secondary control channel per packet. Octets 4-5 are Channel (T);
+    // octets 7-8 are its Channel (R), the FNE receive (SU transmit) side, not a second control channel.
     unsigned long ch1 = bitset_shift_mask(tsbk, 48, 0xffff);
     unsigned long ch2 = bitset_shift_mask(tsbk, 24, 0xffff);
     unsigned long f1 = channel_id_to_frequency(ch1, sys_num);
-    unsigned long f2 = channel_id_to_frequency(ch2, sys_num);
 
-    if (f1 && f2) {
+    if (f1) {
       message.message_type = CONTROL_CHANNEL;
       message.freq = f1;
       message.talkgroup = 0;
       message.phase2_tdma = false;
       message.tdma_slot = 0;
-      messages.push_back(message);
-      message.freq = f2;
-
-      // message.sys_id = syid;
     }
-    os << "tsbk29 secondary cc: rfid " << std::dec << rfid << " stid " << stid << " ch1 " << ch1 << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ch2 " << channel_to_string(ch2, sys_num) << "(" << channel_id_to_freq_string(ch2, sys_num) << ") ";
+    os << "tsbk29 secondary cc: rfid " << std::dec << rfid << " stid " << stid << " ch T " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ch R " << channel_to_string(ch2, sys_num) << "(" << channel_id_to_freq_string(ch2, sys_num) << ") ";
 
     message.meta = os.str();
     BOOST_LOG_TRIVIAL(debug) << os.str();
