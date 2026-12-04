@@ -689,7 +689,10 @@ int p25p2_tdma::handle_acch_frame(const uint8_t dibits[], bool fast, bool is_lcc
 		j = 5;
 		len = (is_lcch) ? 180 : 168;
 	}
-	for (i = 0; i < len; i += 6) { // convert hexbits back to bits
+	// convert hexbits back to bits, including the CRC-12 that follows the
+	// FACCH/SACCH payload so it is checked on the corrected bits
+	unsigned int nbits = (is_lcch) ? len : len + 12;
+	for (i = 0; i < nbits; i += 6) {
 		bits[i]   = (HB[j] & 0x20) >> 5;
 		bits[i+1] = (HB[j] & 0x10) >> 4;
 		bits[i+2] = (HB[j] & 0x08) >> 3;
