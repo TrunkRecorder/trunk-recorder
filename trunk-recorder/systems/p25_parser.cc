@@ -223,8 +223,13 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     message.meta = os.str();
     BOOST_LOG_TRIVIAL(debug) << os.str();
   } else if (opcode == 0x02) { // grp regroup voice channel grant
-    unsigned long mfrid = bitset_shift_mask(mbt_data, 168, 0xff);
+    unsigned long mfrid = bitset_shift_mask(header, 72, 0xff); // header octet 2
     if (mfrid == 0x90) {  // MOT_GRG_CN_GRANT_EXP
+      bool emergency = (bool)bitset_shift_mask(header, 24, 0x80);
+      bool encrypted = (bool)bitset_shift_mask(header, 24, 0x40);
+      bool duplex = (bool)bitset_shift_mask(header, 24, 0x20);
+      bool mode = (bool)bitset_shift_mask(header, 24, 0x10);
+      int priority = bitset_shift_mask(header, 24, 0x07);
       unsigned long ch1 = bitset_shift_mask(mbt_data, 80, 0xffff);
       unsigned long ch2 = bitset_shift_mask(mbt_data, 64, 0xffff);
       unsigned long sg = bitset_shift_mask(mbt_data, 48, 0xffff);
@@ -233,6 +238,12 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
       message.message_type = GRANT;
       message.freq = f1;
       message.talkgroup = sg;
+      message.source = sa;
+      message.emergency = emergency;
+      message.encrypted = encrypted;
+      message.duplex = duplex;
+      message.mode = mode;
+      message.priority = priority;
 
       if (get_tdma_slot(ch1, sys_num) >= 0) {
         message.phase2_tdma = true;
@@ -242,7 +253,7 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
         message.tdma_slot = 0;
       }
 
-      os << "mbt02\tmfid90_grg_cn_grant_exp\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) <<  "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(f2) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
+      os << "mbt02\tmfid90_grg_cn_grant_exp\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) <<  "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(f2) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
       message.meta = os.str();
       BOOST_LOG_TRIVIAL(debug) << os.str();
     }
