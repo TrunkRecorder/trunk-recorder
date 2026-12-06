@@ -128,6 +128,7 @@ p25p2_tdma::p25p2_tdma(const op25_audio& udp, log_ts& logger, int slotid, int de
     crypt_algs(logger, debug, msgq_id),
     src_id(-1),
     grp_id(-1),
+    encrypted_voice(-1),
     cached_src_id(-1),
     cached_grp_id(-1),
     cached_id_timestamp(0),
@@ -204,6 +205,13 @@ long p25p2_tdma::get_ptt_grp_id() {
 	long addr = grp_id;
     grp_id = -1;
 	return addr;
+}
+
+// Reports voice that was muted for lack of a key since the last call, as (algid << 16) | keyid, or -1.
+long p25p2_tdma::get_encrypted_voice() {
+	long ess = encrypted_voice;
+	encrypted_voice = -1;
+	return ess;
 }
 
 p25p2_tdma::~p25p2_tdma()	// destructor
@@ -769,6 +777,7 @@ void p25p2_tdma::handle_voice_frame(const uint8_t dibits[], int slot, int voice_
 		// For encrypted voice without a valid key, push silent audio frames
         // If monitoring for metadata, this will allow tags to pass and preserve call flow
 		memset(samples_buf, 0, sizeof(samples_buf));
+		encrypted_voice = ((long)ess_algid << 16) | ess_keyid;
 		}
 	}
 

@@ -137,6 +137,8 @@ static const int MAX_IN = 1;	// maximum number of input streams
       clear = p1fdma.get_curr_grp_id();
       clear = p2tdma.get_ptt_src_id();
       clear = p2tdma.get_ptt_grp_id();
+      clear = p1fdma.get_encrypted_voice();
+      clear = p2tdma.get_encrypted_voice();
       // Reset the vocoder state too. Without this, the smoothed ER, repeat
       // counter, voicing history, spectral state, and Old/New ping-pong index
       // all carry across calls. If the previous call ended with ER above the
@@ -186,6 +188,19 @@ void p25_frame_assembler_impl::send_grp_src_id() {
 
           if ((tdma_grp_id > 0) && (fdma_grp_id > 0)) {
             BOOST_LOG_TRIVIAL(info) << " Both TDMA and FDMA GRP IDs are set. TDMA: " << tdma_grp_id << " FDMA: " << fdma_grp_id;
+          }
+
+          // Some of the audio going out was silence standing in for voice that could not be decrypted.
+          // The value is (algid << 16) | keyid.
+          long fdma_encrypted = p1fdma.get_encrypted_voice();
+          long tdma_encrypted = p2tdma.get_encrypted_voice();
+
+          if (fdma_encrypted >= 0) {
+            add_item_tag(0, nitems_written(0), pmt::intern("encrypted"), pmt::from_long(fdma_encrypted), d_tag_src);
+          }
+
+          if (tdma_encrypted >= 0) {
+            add_item_tag(0, nitems_written(0), pmt::intern("encrypted"), pmt::from_long(tdma_encrypted), d_tag_src);
           }
 }
 

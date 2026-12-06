@@ -58,6 +58,7 @@ private:
   std::chrono::time_point<std::chrono::steady_clock> d_last_write_time;
   long d_spike_count;
   long d_error_count;
+  bool d_encrypted;
   long curr_src_id;
   long cached_src_id;
   unsigned int d_current_color_code;

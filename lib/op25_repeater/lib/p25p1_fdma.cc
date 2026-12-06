@@ -225,6 +225,7 @@ namespace gr {
             crypt_algs(logger, debug, msgq_id),
             ess_keyid(0),
             curr_src_id(-1),
+            encrypted_voice(-1),
             curr_grp_id(-1),
             cached_src_id(-1),
             cached_grp_id(-1),
@@ -275,6 +276,12 @@ namespace gr {
             curr_src_id = -1;
             // This makes it easy to tell when a new Src Address has been received, all other times it will be -1
 			return addr;
+		}
+		// Reports voice that was muted for lack of a key since the last call, as (algid << 16) | keyid, or -1.
+		long p25p1_fdma::get_encrypted_voice() {
+            long ess = encrypted_voice;
+            encrypted_voice = -1;
+			return ess;
 		}
 		void p25p1_fdma::clear() {
 			p1voice_decode.clear();
@@ -936,6 +943,7 @@ namespace gr {
                                     output_queue.push_back(0);  // Silent frame
                                 }
                             }
+                            encrypted_voice = ((long)ess_algid << 16) | ess_keyid;
                             std::string encr = "{\"encrypted\": " + std::to_string(1) + ", \"algid\": " + std::to_string(ess_algid) + ", \"keyid\": " + std::to_string(ess_keyid) + "}";
                             send_msg(encr, M_P25_JSON_DATA);
                         }

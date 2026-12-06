@@ -161,6 +161,7 @@ bool transmission_sink::start_recording(Call *call) {
   d_prior_transmission_length = 0;
   d_error_count = 0;
   d_spike_count = 0;
+  d_encrypted = false;
   d_current_color_code = -1;
   d_last_write_time = std::chrono::steady_clock::now(); // we want to make sure the call doesn't get cleaned up before data starts coming in.
 
@@ -300,6 +301,7 @@ void transmission_sink::end_transmission() {
     transmission.sample_count = d_sample_count;
     transmission.spike_count = d_spike_count;
     transmission.error_count = d_error_count;
+    transmission.encrypted = d_encrypted;
     transmission.slot = d_slot;
     transmission.color_code = d_current_color_code;
     transmission.length = length_in_seconds(); // length in seconds
@@ -315,6 +317,7 @@ void transmission_sink::end_transmission() {
     d_sample_count = 0;
     d_error_count = 0;
     d_spike_count = 0;
+    d_encrypted = false;
     curr_src_id = -1;
     d_current_color_code = -1;
 
@@ -398,6 +401,7 @@ int transmission_sink::work(int noutput_items, gr_vector_const_void_star &input_
   pmt::pmt_t terminate_key(pmt::intern("terminate"));
   pmt::pmt_t spike_count_key(pmt::intern("spike_count"));
   pmt::pmt_t error_count_key(pmt::intern("error_count"));
+  pmt::pmt_t encrypted_key(pmt::intern("encrypted")); // Voice the P25 decoder muted for lack of a key
 
   // pmt::pmt_t squelch_key(pmt::intern("squelch_eob"));
   // get_tags_in_range(tags, 0, nitems_read(0), nitems_read(0) + noutput_items);
@@ -486,6 +490,16 @@ int transmission_sink::work(int noutput_items, gr_vector_const_void_star &input_
       // BOOST_LOG_TRIVIAL(info) << "[" << d_current_call_short_name << "]\t\033[0;34m" << d_current_call_num << "C\033[0m\tTG: " << d_current_call_talkgroup_display << "\tFreq: " << format_freq(d_current_call_freq) << "\tTermination - rec sample count " << d_sample_count << " pos: " << pos << " offset: " << tags[i].offset;
 
       // BOOST_LOG_TRIVIAL(info) << "TERMINATOR!!";
+    }
+
+    // The tag comes with the first of a transmission's silent samples, before the sink starts recording
+    // them, so it is not limited to the RECORDING state. One muted frame marks the whole transmission.
+    if (pmt::eq(encrypted_key, tags[i].key) && (state != IGNORE)) {
+      if (!d_encrypted) {
+        long ess = pmt::to_long(tags[i].value);
+        BOOST_LOG_TRIVIAL(info) << loghdr << "Encrypted voice on the channel - algid: 0x" << std::hex << (ess >> 16) << " keyid: 0x" << (ess & 0xffff) << std::dec;
+      }
+      d_encrypted = true;
     }
 
     // Only process Spike and Error Count tags if the sink is currently recording
