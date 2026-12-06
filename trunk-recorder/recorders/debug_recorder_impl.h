@@ -13,7 +13,7 @@
 #include <boost/filesystem/operations.hpp>
 #include <boost/filesystem/path.hpp>
 #include <boost/shared_ptr.hpp>
-#if GNURADIO_VERSION < 0x030a00
+#if GNURADIO_VERSION < 0x031000
 #include <gnuradio/blocks/udp_sink.h>
 #else
 #include <gnuradio/network/udp_sink.h>
@@ -141,7 +141,7 @@ private:
   gr::analog::sig_source_c::sptr lo;
   gr::analog::sig_source_c::sptr bfo;
   gr::blocks::multiply_cc::sptr mixer;
-#if GNURADIO_VERSION >= 0x030a00
+#if GNURADIO_VERSION >= 0x031000
   gr::network::udp_sink::sptr udp_sink;
 #else
   gr::blocks::udp_sink::sptr udp_sink;
