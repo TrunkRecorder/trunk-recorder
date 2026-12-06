@@ -476,7 +476,8 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
         message.tdma_slot = 0;
       }
 
-      if ((f1 != f2) && (ch2 != 65535)) {
+      // Second pair: skip an exact repeat of the first and the null group. Both pairs can be on one TDMA carrier, so don't compare frequencies.
+      if (((ch2 != ch1) || (ga2 != ga1)) && (ga2 != 0) && (ch2 != 65535)) {
         messages.push_back(message);
         message.freq = f2;
         message.talkgroup = ga2;
@@ -524,7 +525,7 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
         message.tdma_slot = 0;
       }
 
-      if (f1 != f2) {
+      if (((ch2 != ch1) || (sg2 != sg1)) && (sg2 != 0)) { // as for GRP_V_CH_GRANT_UPDT above
         messages.push_back(message);
         message.freq = f2;
         message.talkgroup = sg2;
