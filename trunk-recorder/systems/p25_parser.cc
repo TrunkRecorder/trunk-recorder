@@ -804,7 +804,7 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
     if (mfrid == 0xA4) { // GRG_EXENC_CMD (M/A-COM patch)
       // unsigned long grg_t = bitset_shift_mask(tsbk, 79, 0x1);
-      unsigned long grg_g = bitset_shift_mask(tsbk, 28, 0x1);
+      unsigned long grg_g = bitset_shift_mask(tsbk, 78, 0x1);
       unsigned long grg_a = bitset_shift_mask(tsbk, 77, 0x01);
       // unsigned long grg_ssn = bitset_shift_mask(tsbk, 72, 0x1f);  //TODO: SSN should be stored and checked
       unsigned long sg = bitset_shift_mask(tsbk, 56, 0xffff);
@@ -822,15 +822,8 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
           harris_patch_data.ga3 = ga;
           message.patch_data = harris_patch_data;
           BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM GROUP REQUEST PATCH sg TGID is " << sg << " patched with TGID " << ga;
-        } else {
-          message.message_type = PATCH_ADD;
-          PatchData harris_patch_data;
-          harris_patch_data.sg = sg;
-          harris_patch_data.ga1 = ga;
-          harris_patch_data.ga2 = ga;
-          harris_patch_data.ga3 = ga;
-          message.patch_data = harris_patch_data;
-          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST PATCH sg TGID is " << sg << " patched with TGID " << ga;
+        } else { // Unit request: the target is a radio, not a talkgroup, so there is nothing to patch
+          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST REGROUP sg TGID is " << sg << " with unit " << rta;
         }
       } else {            // Deactivate
         if (grg_g == 1) { // Group request
@@ -842,15 +835,8 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
           harris_patch_data.ga3 = ga;
           message.patch_data = harris_patch_data;
           BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM GROUP REQUEST PATCH DELETE for sg " << sg << " with TGID " << ga;
-        } else {
-          message.message_type = PATCH_DELETE;
-          PatchData harris_patch_data;
-          harris_patch_data.sg = sg;
-          harris_patch_data.ga1 = ga;
-          harris_patch_data.ga2 = ga;
-          harris_patch_data.ga3 = ga;
-          message.patch_data = harris_patch_data;
-          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST PATCH DELETE for sg " << sg << " with TGID " << ga;
+        } else { // Unit request
+          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST REGROUP DELETE for sg " << sg << " with unit " << rta;
         }
       }
     } else {
