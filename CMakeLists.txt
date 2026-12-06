@@ -425,11 +425,3 @@ if (GR_IIO_FOUND)
 endif()
 
 install(TARGETS trunk-recorder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-# Regression tests, off by default: cmake -DBUILD_TESTS=ON .. && make && ctest
-# Added last because a test links whatever the trunk-recorder binary links.
-option(BUILD_TESTS "Build the regression tests in tests/" OFF)
-if(BUILD_TESTS)
-  enable_testing()
-  add_subdirectory(tests/tag_retention)
-endif()

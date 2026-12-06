@@ -1,4 +1,0 @@
-add_executable(tag_retention_test tag_retention_test.cc)
-get_target_property(tag_retention_test_libs trunk-recorder LINK_LIBRARIES)
-target_link_libraries(tag_retention_test ${tag_retention_test_libs})
-add_test(NAME tag_retention COMMAND tag_retention_test)

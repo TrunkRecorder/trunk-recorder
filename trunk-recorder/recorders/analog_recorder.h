@@ -107,7 +107,6 @@ public:
   double since_last_write();
   void set_tau(float tau);
   float get_tau() const;
-  static gr::analog::pwr_squelch_ff::sptr make_silence_gate();
 
 private:
   double center_freq, chan_freq;
