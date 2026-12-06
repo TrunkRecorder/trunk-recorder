@@ -52,7 +52,7 @@ void P25Parser::load_freq_table(std::string custom_freq_table_file, int sys_num)
     {
       temp_table.phase2_tdma = true;
       temp_table.slots_per_carrier = 2;
-      temp_table.bandwidth = 6.25;
+      temp_table.bandwidth = 12.5; // 2-slot TDMA is 12.5 kHz (TIA-102.AABC-D Table 2.3.40-1)
     }
 
     BOOST_LOG_TRIVIAL(info) << "Adding Frequency Table:\t" << id << "\t" << type << "\t" << frequency << "\t" << step << "\t" << offset;
@@ -858,23 +858,29 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
         toff = 0 - toff;
       }
       unsigned long f1 = bitset_shift_mask(tsbk, 16, 0xffffffff);
+      // Channel Type, TIA-102.AABC-D Table 2.3.40-1; %0110-%1111 are reserved
       int slots_per_carrier[] = {1, 1, 1, 2, 4, 2};
-      bool chan_tdma;
-      if (slots_per_carrier[channel_type] > 1) {
-        chan_tdma = true;
+      double bandwidth[] = {12.5, 12.5, 6.25, 12.5, 25, 12.5};
+      if (channel_type > 5) {
+        BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " reserved channel type " << channel_type << ", ignored";
       } else {
-        chan_tdma = false;
+        bool chan_tdma;
+        if (slots_per_carrier[channel_type] > 1) {
+          chan_tdma = true;
+        } else {
+          chan_tdma = false;
+        }
+        Freq_Table temp_table = {
+            iden,              // id;
+            toff * spac * 125, // offset;
+            spac * 125,        // step;
+            f1 * 5,            // frequency;
+            chan_tdma,
+            slots_per_carrier[channel_type], // tdma;
+            bandwidth[channel_type]};
+        add_freq_table(iden, temp_table, sys_num);
+        BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " f " << temp_table.frequency << " offset " << temp_table.offset << " spacing " << temp_table.step << " slots/carrier " << temp_table.slots_per_carrier << " bandwidth " << temp_table.bandwidth;
       }
-      Freq_Table temp_table = {
-          iden,              // id;
-          toff * spac * 125, // offset;
-          spac * 125,        // step;
-          f1 * 5,            // frequency;
-          chan_tdma,
-          slots_per_carrier[channel_type], // tdma;
-          6.25};
-      add_freq_table(iden, temp_table, sys_num);
-      BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " f " << temp_table.frequency << " offset " << temp_table.offset << " spacing " << temp_table.step << " slots/carrier " << temp_table.slots_per_carrier;
     }
   } else if (opcode == 0x34) { // iden_up vhf uhf
     unsigned long iden = bitset_shift_mask(tsbk, 76, 0xf);
