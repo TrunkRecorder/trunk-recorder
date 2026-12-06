@@ -49,6 +49,9 @@ selector_impl::selector_impl(size_t itemsize,
       d_num_outputs(0) {
 
   d_enabled_output_ports = std::vector<bool>(d_max_port, false);
+  // A disabled output writes nothing, so it would keep every tag copied to it. Nothing after a
+  // selector reads tags from before it.
+  set_tag_propagation_policy(TPP_DONT);
   // TODO: add message ports for input_index and output_index
 }
 

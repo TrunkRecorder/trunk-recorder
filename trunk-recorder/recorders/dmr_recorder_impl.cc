@@ -89,6 +89,10 @@ void dmr_recorder_impl::initialize(Source *src) {
 
   tune_queue = gr::msg_queue::make(20);
   fsk4_demod = gr::op25_repeater::fsk4_demod_ff::make(tune_queue, phase1_channel_rate, phase1_symbol_rate);
+  // The demod writes one symbol for every five samples it reads but leaves its relative rate at 1,
+  // so the channelizer's squelch tags would be copied to offsets its output reaches ever later and
+  // pile up. The framer adds the tags the sinks read.
+  fsk4_demod->set_tag_propagation_policy(gr::block::TPP_DONT);
 
   const float l[] = {-2.0, 0.0, 2.0, 4.0};
   std::vector<float> slices(l, l + sizeof(l) / sizeof(l[0]));
