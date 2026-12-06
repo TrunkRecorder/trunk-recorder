@@ -140,6 +140,10 @@ analog_recorder::analog_recorder(Source *src, System *system, Recorder_Type type
   // set low -200 since its after demod and its just gate for previous squelch so that the audio
   // recording doesn't contain blank spaces between transmissions
   squelch_two = gr::analog::pwr_squelch_ff::make(-200, 0.01, 0, true);
+  // The gate drops samples, so tags copied to its output sit ahead of what it has written and the
+  // set it holds grows with uptime. Nothing downstream needs tags from before the gate; its own
+  // squelch tags still go out.
+  squelch_two->set_tag_propagation_policy(gr::block::TPP_DONT);
 
   if (use_tone_squelch) {
     tone_squelch = gr::analog::ctcss_squelch_ff::make(system_channel_rate, this->tone_freq, 0.01, 0, 0, false);

@@ -60,6 +60,9 @@ tps_decoder_sink_impl::tps_decoder_sink_impl(unsigned int sample_rate, decoder_c
 
   valve = gr::blocks::copy::make(sizeof(float));
   valve->set_enabled(false);
+  // A closed valve writes nothing, so it would keep every tag copied to its output. The TPS decoder
+  // reads no tags.
+  valve->set_tag_propagation_policy(gr::block::TPP_DONT);
 
   initialize_p25();
 }
