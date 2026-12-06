@@ -327,6 +327,35 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     }
 
     BOOST_LOG_TRIVIAL(debug) << "mbt04\tUnit to Unit Chan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
+  } else if (opcode == 0x06) { //  Unit to Unit Voice Channel Grant Update - Extended (UU_V_CH_GRANT_UPDT)
+    // TIA-102.AABC-D 4.2.8.2: same layout as UU_V_CH_GRANT - Extended (4.2.5.2)
+    bool emergency = (bool)bitset_shift_mask(header, 24, 0x80);
+    bool encrypted = (bool)bitset_shift_mask(header, 24, 0x40);
+    bool dup = (bool)bitset_shift_mask(header, 24, 0x20);
+    bool mod = (bool)bitset_shift_mask(header, 24, 0x10);
+    int pri = bitset_shift_mask(header, 24, 0x07);
+    unsigned long ch = bitset_shift_mask(mbt_data, 96, 0xffff);    // first data block octets 10-11, Channel (T)
+    unsigned long f = channel_id_to_frequency(ch, sys_num);
+    unsigned long ta = bitset_shift_mask(mbt_data, 112, 0xffffff); // first data block octets 7-9, Target Address
+
+    message.message_type = UU_V_UPDATE;
+    message.freq = f;
+    message.talkgroup = ta;
+    message.source = sa; // header octets 3-5, Source Address
+    message.emergency = emergency;
+    message.encrypted = encrypted;
+    message.duplex = dup;
+    message.mode = mod;
+    message.priority = pri;
+    if (get_tdma_slot(ch, sys_num) >= 0) {
+      message.phase2_tdma = true;
+      message.tdma_slot = get_tdma_slot(ch, sys_num);
+    } else {
+      message.phase2_tdma = false;
+      message.tdma_slot = 0;
+    }
+
+    BOOST_LOG_TRIVIAL(debug) << "mbt06\tUnit to Unit Chan Update\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
   } else {
     BOOST_LOG_TRIVIAL(debug) << "mbt other: " << opcode;
     return messages;
