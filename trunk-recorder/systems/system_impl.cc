@@ -800,52 +800,38 @@ std::vector<unsigned long> System_impl::get_talkgroup_patch(unsigned long talkgr
 
 void System_impl::update_active_talkgroup_patches(PatchData patch_data) {
   std::time_t update_time = std::time(nullptr);
-  bool new_flag = true;
 
-  BOOST_FOREACH (auto &patch, talkgroup_patches) {
-    if (patch.first == patch_data.sg) {
-      new_flag = false;
-      if (0 != patch_data.sg) {
-        patch.second[patch_data.sg] = update_time;
-      }
-      if (0 != patch_data.ga1) {
-        patch.second[patch_data.ga1] = update_time;
-      }
-      if (0 != patch_data.ga2) {
-        patch.second[patch_data.ga2] = update_time;
-      }
-      if (0 != patch_data.ga3) {
-        patch.second[patch_data.ga3] = update_time;
-      }
-    }
-  }
-  if (new_flag == true) {
-    // TGIDs from the Message were not found in an existing patch, so add them to a new one
+  if (talkgroup_patches.find(patch_data.sg) == talkgroup_patches.end()) {
     BOOST_LOG_TRIVIAL(debug) << "tsbk00\tNew Motorola patch fround, \tsg: " << patch_data.sg << "\tga1: " << patch_data.ga1 << "\tga2: " << patch_data.ga2 << "\tga3: " << patch_data.ga3;
-    std::map<unsigned long, std::time_t> new_patch;
-    if (0 != patch_data.sg) {
-      new_patch[patch_data.sg] = update_time;
+  }
+
+  // The patch is keyed by its supergroup, and holds the supergroup and every talkgroup patched into it
+  std::map<unsigned long, std::time_t> &patch = talkgroup_patches[patch_data.sg];
+  for (unsigned long tgid : {patch_data.sg, patch_data.ga1, patch_data.ga2, patch_data.ga3}) {
+    if (tgid != 0) {
+      patch[tgid] = update_time;
     }
-    if (0 != patch_data.ga1) {
-      new_patch[patch_data.ga1] = update_time;
-    }
-    if (0 != patch_data.ga2) {
-      new_patch[patch_data.ga2] = update_time;
-    }
-    if (0 != patch_data.ga3) {
-      new_patch[patch_data.ga3] = update_time;
-    }
-    talkgroup_patches[patch_data.sg] = new_patch;
   }
 }
 
 void System_impl::delete_talkgroup_patch(PatchData patch_data) {
-  BOOST_FOREACH (auto &patch, talkgroup_patches) {
-    if (patch.first == patch_data.sg) {
-      patch.second.erase(patch_data.ga1);
-      patch.second.erase(patch_data.ga2);
-      patch.second.erase(patch_data.ga3);
+  auto patch = talkgroup_patches.find(patch_data.sg);
+
+  if (patch == talkgroup_patches.end()) {
+    return;
+  }
+
+  // The supergroup's own entry stays, even when the message repeats the supergroup in an unused slot
+  for (unsigned long tgid : {patch_data.ga1, patch_data.ga2, patch_data.ga3}) {
+    if (tgid != patch_data.sg) {
+      patch->second.erase(tgid);
     }
+  }
+
+  // Nothing is patched into the supergroup any more, so the patch is over
+  if ((patch->second.size() == 0) || ((patch->second.size() == 1) && (patch->second.count(patch_data.sg) == 1))) {
+    BOOST_LOG_TRIVIAL(debug) << "Removing patch with sg id " << patch_data.sg << ", its last talkgroup was deleted";
+    talkgroup_patches.erase(patch);
   }
 }
 
