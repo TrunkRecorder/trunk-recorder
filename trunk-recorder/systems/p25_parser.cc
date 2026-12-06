@@ -159,16 +159,22 @@ unsigned long P25Parser::bitset_shift_left_mask(boost::dynamic_bitset<> &tsbk, i
   return result;
 }
 
-std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost::dynamic_bitset<> &header, boost::dynamic_bitset<> &mbt_data, unsigned long sa, unsigned long nac, int sys_num) {
-  std::vector<TrunkMessage> messages;
+// MFID $00 marks a standard message, and $01 is reserved for the same purpose. Any other value is a
+// manufacturer-specific message, whose opcode has its own meaning and layout.
+bool P25Parser::is_standard_mfid(unsigned long mfid) {
+  return (mfid == 0x00) || (mfid == 0x01);
+}
+
+TrunkMessage P25Parser::new_message(unsigned long opcode, unsigned long nac, int sys_num) {
   TrunkMessage message;
-  std::ostringstream os;
 
   message.message_type = UNKNOWN;
   message.source = -1;
   message.wacn = 0;
   message.nac = nac;
   message.sys_id = 0;
+  message.sys_rfss = 0;
+  message.sys_site_id = 0;
   message.sys_num = sys_num;
   message.talkgroup = 0;
   message.emergency = false;
@@ -183,80 +189,75 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
   message.patch_data.sg = 0;
   message.patch_data.ga1 = 0;
   message.patch_data.ga2 = 0;
-  message.patch_data.ga3 = 0; 
+  message.patch_data.ga3 = 0;
+  return message;
+}
+
+// Point the message at a channel: its frequency and, on a TDMA identifier, its slot.
+void P25Parser::set_channel(TrunkMessage &message, unsigned long ch, int sys_num) {
+  long slot = get_tdma_slot(ch, sys_num);
+
+  message.freq = channel_id_to_frequency(ch, sys_num);
+  message.phase2_tdma = (slot >= 0);
+  message.tdma_slot = (slot >= 0) ? slot : 0;
+}
+
+// Service Options octet: emergency, protected, duplex, mode and a 3 bit priority.
+void P25Parser::set_service_options(TrunkMessage &message, unsigned long opts) {
+  message.emergency = (bool)(opts & 0x80);
+  message.encrypted = (bool)(opts & 0x40);
+  message.duplex = (bool)(opts & 0x20);
+  message.mode = (bool)(opts & 0x10);
+  message.priority = opts & 0x07;
+}
+
+std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost::dynamic_bitset<> &header, boost::dynamic_bitset<> &mbt_data, unsigned long sa, unsigned long nac, int sys_num) {
+  std::vector<TrunkMessage> messages;
+  TrunkMessage message = new_message(opcode, nac, sys_num);
+  std::ostringstream os;
+
+  // Alternate MBT header: octet 2 is the MFID, octets 3-5 the source address (sa) and, in the voice
+  // channel grants, octet 8 is the Service Options.
+  unsigned long mfid = bitset_shift_mask(header, 72, 0xff);
+  unsigned long opts = bitset_shift_mask(header, 24, 0xff);
 
   BOOST_LOG_TRIVIAL(debug) << "decode_mbt_data: $" << opcode;
-  if (opcode == 0x0) { // grp voice channel grant
-    // unsigned long mfrid = bitset_shift_mask(header, 72, 0xff);
-    unsigned long ch1 = bitset_shift_mask(mbt_data, 64, 0xffff);
-    unsigned long ch2 = bitset_shift_mask(mbt_data, 48, 0xffff);
-    unsigned long ga = bitset_shift_mask(mbt_data, 32, 0xffff);
-    unsigned long f1 = channel_id_to_frequency(ch1, sys_num);
-    unsigned long f2 = channel_id_to_frequency(ch2, sys_num);
-    unsigned long sa = bitset_shift_mask(header, 48, 0xffffff);
-    bool emergency = (bool)bitset_shift_mask(header, 24, 0x80);
-    bool encrypted = (bool)bitset_shift_mask(header, 24, 0x40);
-    bool duplex = (bool)bitset_shift_mask(header, 24, 0x20);
-    bool mode = (bool)bitset_shift_mask(header, 24, 0x10);
-    int priority = bitset_shift_mask(header, 24, 0x07);
-
-
-    message.message_type = GRANT;
-    message.freq = f1;
-    message.talkgroup = ga;
-    message.source = sa;
-    message.emergency = emergency;
-    message.encrypted = encrypted;
-    message.duplex = duplex;
-    message.mode = mode;
-    message.priority = priority;
-
-    if (get_tdma_slot(ch1, sys_num) >= 0) {
-      message.phase2_tdma = true;
-      message.tdma_slot = get_tdma_slot(ch1, sys_num);
-    } else {
-      message.phase2_tdma = false;
-      message.tdma_slot = 0;
-    }
-
-    os << "mbt00\tChan Grant\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) <<  "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(f2) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
-  } else if (opcode == 0x02) { // grp regroup voice channel grant
-    unsigned long mfrid = bitset_shift_mask(header, 72, 0xff); // header octet 2
-    if (mfrid == 0x90) {  // MOT_GRG_CN_GRANT_EXP
-      bool emergency = (bool)bitset_shift_mask(header, 24, 0x80);
-      bool encrypted = (bool)bitset_shift_mask(header, 24, 0x40);
-      bool duplex = (bool)bitset_shift_mask(header, 24, 0x20);
-      bool mode = (bool)bitset_shift_mask(header, 24, 0x10);
-      int priority = bitset_shift_mask(header, 24, 0x07);
+  if (mfid == 0x90) { // Motorola
+    if (opcode == 0x02) { // MOT_GRG_CN_GRANT_EXP, grp regroup voice channel grant
       unsigned long ch1 = bitset_shift_mask(mbt_data, 80, 0xffff);
       unsigned long ch2 = bitset_shift_mask(mbt_data, 64, 0xffff);
       unsigned long sg = bitset_shift_mask(mbt_data, 48, 0xffff);
-      unsigned long f1 = channel_id_to_frequency(ch1, sys_num);
-      unsigned long f2 = channel_id_to_frequency(ch2, sys_num);
+
       message.message_type = GRANT;
-      message.freq = f1;
       message.talkgroup = sg;
       message.source = sa;
-      message.emergency = emergency;
-      message.encrypted = encrypted;
-      message.duplex = duplex;
-      message.mode = mode;
-      message.priority = priority;
+      set_service_options(message, opts);
+      set_channel(message, ch1, sys_num);
 
-      if (get_tdma_slot(ch1, sys_num) >= 0) {
-        message.phase2_tdma = true;
-        message.tdma_slot = get_tdma_slot(ch1, sys_num);
-      } else {
-        message.phase2_tdma = false;
-        message.tdma_slot = 0;
-      }
-
-      os << "mbt02\tmfid90_grg_cn_grant_exp\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) <<  "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(f2) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
+      os << "mbt02\tmfid90_grg_cn_grant_exp\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(channel_id_to_frequency(ch2, sys_num)) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
       message.meta = os.str();
       BOOST_LOG_TRIVIAL(debug) << os.str();
+    } else {
+      BOOST_LOG_TRIVIAL(debug) << "mbt mfid90 other: " << opcode;
+      return messages;
     }
+  } else if (!is_standard_mfid(mfid)) {
+    BOOST_LOG_TRIVIAL(debug) << "mbt mfid $" << std::hex << mfid << " other: " << opcode;
+    return messages;
+  } else if (opcode == 0x0) { // grp voice channel grant
+    unsigned long ch1 = bitset_shift_mask(mbt_data, 64, 0xffff);
+    unsigned long ch2 = bitset_shift_mask(mbt_data, 48, 0xffff);
+    unsigned long ga = bitset_shift_mask(mbt_data, 32, 0xffff);
+
+    message.message_type = GRANT;
+    message.talkgroup = ga;
+    message.source = sa;
+    set_service_options(message, opts);
+    set_channel(message, ch1, sys_num);
+
+    os << "mbt00\tChan Grant\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(channel_id_to_frequency(ch2, sys_num)) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
   } else if (opcode == 0x028) { // grp_aff_rsp
     unsigned long mfrid = bitset_shift_mask(mbt_data, 56, 0xff);
     unsigned long wacn = (bitset_shift_left_mask(header, 4, 0xffff0) + bitset_shift_mask(mbt_data, 188, 0xf));
@@ -308,65 +309,20 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     unsigned long ch2 = bitset_shift_mask(mbt_data, 64, 0xffff);
     BOOST_LOG_TRIVIAL(debug) << "mbt3c adjacent status "
                              << "syid " << syid << " rfid " << rfid << " stid " << stid << " ch1 " << ch1 << " ch2 " << ch2;
-  } else if (opcode == 0x04) { //  Unit to Unit Voice Service Channel Grant -Extended (UU_V_CH_GRANT)
-    // unsigned long mfrid = bitset_shift_mask(header, 80, 0xff);
-    bool emergency = (bool)bitset_shift_mask(header, 24, 0x80);
-    bool encrypted = (bool)bitset_shift_mask(header, 24, 0x40);
-    bool dup = (bool)bitset_shift_mask(header, 24, 0x20);
-    bool mod = (bool)bitset_shift_mask(header, 24, 0x10);
-    int pri = bitset_shift_mask(header, 24, 0x07);
-    unsigned long ch = bitset_shift_mask(mbt_data, 96, 0xffff); // first data block octets 10-11, Channel (T)
-    unsigned long f = channel_id_to_frequency(ch, sys_num);
-    unsigned long sa = bitset_shift_mask(header, 48, 0xffffff);
+  } else if ((opcode == 0x04) || (opcode == 0x06)) {
+    // Unit to Unit Voice Service Channel Grant - Extended (UU_V_CH_GRANT, TIA-102.AABC-D 4.2.5.2) and its
+    // Grant Update (UU_V_CH_GRANT_UPDT, 4.2.8.2) share one layout.
+    bool is_grant = (opcode == 0x04);
     unsigned long ta = bitset_shift_mask(mbt_data, 112, 0xffffff); // first data block octets 7-9, Target Address
+    unsigned long ch = bitset_shift_mask(mbt_data, 96, 0xffff);    // first data block octets 10-11, Channel (T)
 
-    message.message_type = UU_V_GRANT;
-    message.freq = f;
+    message.message_type = is_grant ? UU_V_GRANT : UU_V_UPDATE;
     message.talkgroup = ta;
     message.source = sa;
-    message.emergency = emergency;
-    message.encrypted = encrypted;
-    message.duplex = dup;
-    message.mode = mod;
-    message.priority = pri;
-    if (get_tdma_slot(ch, sys_num) >= 0) {
-      message.phase2_tdma = true;
-      message.tdma_slot = get_tdma_slot(ch, sys_num);
-    } else {
-      message.phase2_tdma = false;
-      message.tdma_slot = 0;
-    }
+    set_service_options(message, opts);
+    set_channel(message, ch, sys_num);
 
-    BOOST_LOG_TRIVIAL(debug) << "mbt04\tUnit to Unit Chan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
-  } else if (opcode == 0x06) { //  Unit to Unit Voice Channel Grant Update - Extended (UU_V_CH_GRANT_UPDT)
-    // TIA-102.AABC-D 4.2.8.2: same layout as UU_V_CH_GRANT - Extended (4.2.5.2)
-    bool emergency = (bool)bitset_shift_mask(header, 24, 0x80);
-    bool encrypted = (bool)bitset_shift_mask(header, 24, 0x40);
-    bool dup = (bool)bitset_shift_mask(header, 24, 0x20);
-    bool mod = (bool)bitset_shift_mask(header, 24, 0x10);
-    int pri = bitset_shift_mask(header, 24, 0x07);
-    unsigned long ch = bitset_shift_mask(mbt_data, 96, 0xffff);    // first data block octets 10-11, Channel (T)
-    unsigned long f = channel_id_to_frequency(ch, sys_num);
-    unsigned long ta = bitset_shift_mask(mbt_data, 112, 0xffffff); // first data block octets 7-9, Target Address
-
-    message.message_type = UU_V_UPDATE;
-    message.freq = f;
-    message.talkgroup = ta;
-    message.source = sa; // header octets 3-5, Source Address
-    message.emergency = emergency;
-    message.encrypted = encrypted;
-    message.duplex = dup;
-    message.mode = mod;
-    message.priority = pri;
-    if (get_tdma_slot(ch, sys_num) >= 0) {
-      message.phase2_tdma = true;
-      message.tdma_slot = get_tdma_slot(ch, sys_num);
-    } else {
-      message.phase2_tdma = false;
-      message.tdma_slot = 0;
-    }
-
-    BOOST_LOG_TRIVIAL(debug) << "mbt06\tUnit to Unit Chan Update\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
+    BOOST_LOG_TRIVIAL(debug) << (is_grant ? "mbt04\tUnit to Unit Chan Grant" : "mbt06\tUnit to Unit Chan Update") << "\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
   } else {
     BOOST_LOG_TRIVIAL(debug) << "mbt other: " << opcode;
     return messages;
@@ -375,329 +331,214 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
   return messages;
 }
 
+// Two independent channel/group pairs: octets 2-3 with 4-5, and 6-7 with 8-9. This is the layout of
+// GRP_V_CH_GRANT_UPDT (TIA-102.AABC-D 4.2.2) and of Motorola's MOT_GRG_CN_GRANT_UPDT. The first pair is left
+// in message for the caller to push; when the second pair is a different assignment, the first is pushed here
+// and the second takes its place.
+void P25Parser::decode_grant_update_pairs(boost::dynamic_bitset<> &tsbk, const std::string &label, TrunkMessage &message, std::vector<TrunkMessage> &messages, int sys_num) {
+  unsigned long ch1 = bitset_shift_mask(tsbk, 64, 0xffff);
+  unsigned long ga1 = bitset_shift_mask(tsbk, 48, 0xffff);
+  unsigned long ch2 = bitset_shift_mask(tsbk, 32, 0xffff);
+  unsigned long ga2 = bitset_shift_mask(tsbk, 16, 0xffff);
+
+  auto set_pair = [&](unsigned long ch, unsigned long ga) {
+    std::ostringstream os;
+
+    message.message_type = UPDATE;
+    message.talkgroup = ga;
+    set_channel(message, ch, sys_num);
+    os << label << "\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num);
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
+  };
+
+  set_pair(ch1, ga1);
+
+  // Second pair: skip an exact repeat of the first, the null group and an unused channel. Both pairs can be
+  // on one TDMA carrier, so don't compare frequencies.
+  if (((ch2 != ch1) || (ga2 != ga1)) && (ga2 != 0) && (ch2 != 0xffff)) {
+    messages.push_back(message);
+    set_pair(ch2, ga2);
+  }
+}
+
+// Motorola (MFID $90) messages. Returns false for an opcode that isn't decoded.
+bool P25Parser::decode_tsbk_motorola(boost::dynamic_bitset<> &tsbk, unsigned long opcode, TrunkMessage &message, std::vector<TrunkMessage> &messages, int sys_num) {
+  std::ostringstream os;
+
+  if ((opcode == 0x00) || (opcode == 0x01)) { // MOT_GRG_ADD_CMD and MOT_GRG_DEL_CMD: a supergroup and up to three of its talkgroups
+    bool is_add = (opcode == 0x00);
+    unsigned long sg = bitset_shift_mask(tsbk, 64, 0xffff);
+    unsigned long ga1 = bitset_shift_mask(tsbk, 48, 0xffff);
+    unsigned long ga2 = bitset_shift_mask(tsbk, 32, 0xffff);
+    unsigned long ga3 = bitset_shift_mask(tsbk, 16, 0xffff);
+    BOOST_LOG_TRIVIAL(debug) << (is_add ? "tsbk00\tMoto Patch Add \tsg: " : "tsbk01\tMoto Patch Delete \tsg: ") << sg << "\tga1: " << ga1 << "\tga2: " << ga2 << "\tga3: " << ga3;
+    message.message_type = is_add ? PATCH_ADD : PATCH_DELETE;
+    message.patch_data.sg = sg;
+    message.patch_data.ga1 = ga1;
+    message.patch_data.ga2 = ga2;
+    message.patch_data.ga3 = ga3;
+  } else if (opcode == 0x02) { // MOT_GRG_CN_GRANT, MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT
+    unsigned long opts = bitset_shift_mask(tsbk, 72, 0xff);
+    unsigned long ch = bitset_shift_mask(tsbk, 56, 0xffff);
+    unsigned long sg = bitset_shift_mask(tsbk, 40, 0xffff);
+    unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
+
+    message.message_type = GRANT;
+    message.talkgroup = sg;
+    message.source = sa;
+    set_service_options(message, opts);
+    set_channel(message, ch, sys_num);
+
+    os << "tsbk02\tMOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa;
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
+  } else if (opcode == 0x03) { // MOT_GRG_CN_GRANT_UPDT, MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE. No Service Options.
+    decode_grant_update_pairs(tsbk, "MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE(0x03): ", message, messages, sys_num);
+  } else if (opcode == 0x05) { // MOTOROLA_OSP_TRAFFIC_CHANNEL_ID
+    os << "MOTOROLA_OSP_TRAFFIC_CHANNEL_ID(0x05):";
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
+  } else if (opcode == 0x09) { // MOTOROLA_OSP_SYSTEM_LOADING
+    unsigned long mk = bitset_shift_mask(tsbk, 76, 0xf);
+    unsigned long ms = bitset_shift_mask(tsbk, 70, 0xff);
+    unsigned long value = bitset_shift_mask(tsbk, 64, 0xffff);
+
+    os << "MOTOROLA_OSP_SYSTEM_LOADING(0x09): \tScan Marker: " << std::dec << mk << std::setw(4) << ms << " microslots (" << std::hex << std::setfill('0') << std::setw(4) << value << ")";
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
+  } else {
+    BOOST_LOG_TRIVIAL(debug) << "tsbk mfid90 other " << std::hex << opcode;
+    return false;
+  }
+  return true;
+}
+
+// L3Harris (MFID $A4) messages. Returns false for an opcode that isn't decoded.
+bool P25Parser::decode_tsbk_harris(boost::dynamic_bitset<> &tsbk, unsigned long opcode, TrunkMessage &message, int sys_num) {
+  if (opcode == 0x30) { // GRG_EXENC_CMD (M/A-COM patch)
+    // unsigned long grg_t = bitset_shift_mask(tsbk, 79, 0x1);
+    unsigned long grg_g = bitset_shift_mask(tsbk, 78, 0x1);
+    unsigned long grg_a = bitset_shift_mask(tsbk, 77, 0x01);
+    // unsigned long grg_ssn = bitset_shift_mask(tsbk, 72, 0x1f);  //TODO: SSN should be stored and checked
+    unsigned long sg = bitset_shift_mask(tsbk, 56, 0xffff);
+    // unsigned long keyid = bitset_shift_mask(tsbk, 40, 0xffff);
+    unsigned long rta = bitset_shift_mask(tsbk, 16, 0xffffff);
+    // unsigned long algid = (rta >> 16) & 0xff;
+    unsigned long ga = rta & 0xffff;
+    bool activate = (grg_a == 1);
+
+    if (grg_g == 1) { // Group request
+      message.message_type = activate ? PATCH_ADD : PATCH_DELETE;
+      message.patch_data.sg = sg;
+      message.patch_data.ga1 = ga;
+      message.patch_data.ga2 = ga;
+      message.patch_data.ga3 = ga;
+      BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM GROUP REQUEST PATCH" << (activate ? "" : " DELETE") << " sg TGID is " << sg << " with TGID " << ga;
+    } else { // Unit request: the target is a radio, not a talkgroup, so there is nothing to patch
+      BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST REGROUP" << (activate ? "" : " DELETE") << " sg TGID is " << sg << " with unit " << rta;
+    }
+  } else {
+    BOOST_LOG_TRIVIAL(debug) << "tsbk mfida4 other " << std::hex << opcode;
+    return false;
+  }
+  return true;
+}
+
 std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, unsigned long nac, int sys_num) {
   // self.stats['tsbks'] += 1
   std::vector<TrunkMessage> messages;
-  TrunkMessage message;
   std::ostringstream os;
 
   // TSBK is shifted 16 prior for the missing CRC prior to this function
   unsigned long opcode = bitset_shift_mask(tsbk, 88, 0x3f); // x3f
+  unsigned long mfid = bitset_shift_mask(tsbk, 80, 0xff);
+  TrunkMessage message = new_message(opcode, nac, sys_num);
 
-  message.message_type = UNKNOWN;
-  message.source = -1;
-  message.wacn = 0;
-  message.nac = nac;
-  message.sys_id = 0;
-  message.sys_num = sys_num;
-  message.talkgroup = 0;
-  message.emergency = false;
-  message.duplex = false;
-  message.mode = false;
-  message.priority = 0;
-  message.encrypted = false;
-  message.phase2_tdma = false;
-  message.tdma_slot = 0;
-  message.freq = 0;
-  message.opcode = opcode;
-  message.patch_data.sg = 0;
-  message.patch_data.ga1 = 0;
-  message.patch_data.ga2 = 0;
-  message.patch_data.ga3 = 0; 
+  BOOST_LOG_TRIVIAL(trace) << "TSBK: opcode: $" << std::hex << opcode << " mfid: $" << mfid;
 
-  BOOST_LOG_TRIVIAL(trace) << "TSBK: opcode: $" << std::hex << opcode;
-  if (opcode == 0x00) { // group voice chan grant
-    // Group Voice Channel Grant (GRP_V_CH_GRANT)
+  // A manufacturer's opcodes have their own meanings, so they are never decoded as the standard message
+  // with the same number.
+  if (!is_standard_mfid(mfid)) {
+    bool decoded = false;
 
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-
-    if (mfrid == 0x90) { // MOT_GRG_ADD_CMD
-      unsigned long sg = bitset_shift_mask(tsbk, 64, 0xffff);
-      unsigned long ga1 = bitset_shift_mask(tsbk, 48, 0xffff);
-      unsigned long ga2 = bitset_shift_mask(tsbk, 32, 0xffff);
-      unsigned long ga3 = bitset_shift_mask(tsbk, 16, 0xffff);
-      BOOST_LOG_TRIVIAL(debug) << "tsbk00\tMoto Patch Add \tsg: " << sg << "\tga1: " << ga1 << "\tga2: " << ga2 << "\tga3: " << ga3;
-      message.message_type = PATCH_ADD;
-      PatchData moto_patch_data;
-      moto_patch_data.sg = sg;
-      moto_patch_data.ga1 = ga1;
-      moto_patch_data.ga2 = ga2;
-      moto_patch_data.ga3 = ga3;
-      message.patch_data = moto_patch_data;
+    if (mfid == 0x90) {
+      decoded = decode_tsbk_motorola(tsbk, opcode, message, messages, sys_num);
+    } else if (mfid == 0xA4) {
+      decoded = decode_tsbk_harris(tsbk, opcode, message, sys_num);
     } else {
-      // unsigned long opts  = bitset_shift_mask(tsbk, 72, 0xff); // not required for anything 
-      bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
-      bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
-      bool duplex = (bool)bitset_shift_mask(tsbk, 72, 0x20);
-      bool mode = (bool)bitset_shift_mask(tsbk, 72, 0x10);
-      int priority = bitset_shift_mask(tsbk, 72, 0x07);
-      unsigned long ch = bitset_shift_mask(tsbk, 56, 0xffff);
-      unsigned long ga = bitset_shift_mask(tsbk, 40, 0xffff);
-      unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
-      unsigned long f1 = channel_id_to_frequency(ch, sys_num);
-      message.message_type = GRANT;
-      message.freq = f1;
-      message.talkgroup = ga;
-      message.source = sa;
-      message.emergency = emergency;
-      message.encrypted = encrypted;
-      message.duplex = duplex;
-      message.mode = mode;
-      message.priority = priority;
-
-      if (get_tdma_slot(ch, sys_num) >= 0) {
-        message.phase2_tdma = true;
-        message.tdma_slot = get_tdma_slot(ch, sys_num);
-      } else {
-        message.phase2_tdma = false;
-        message.tdma_slot = 0;
-      }
-      os << "tsbk00\tChan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f1) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa << "\tEncrypt " << encrypted << "\tBandwidth: " << get_bandwidth(ch, sys_num);
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
+      BOOST_LOG_TRIVIAL(debug) << "tsbk mfid $" << std::hex << mfid << " other " << opcode;
     }
-  } else if (opcode == 0x02) { // group voice chan grant update
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    // Group Voice Channel Grant Update (GRP_V_CH_GRANT_UPDT) : TIA.102-AABC-B-2005 page 34
+    if (decoded) {
+      messages.push_back(message);
+    }
+    return messages;
+  }
+
+  if (opcode == 0x00) { // Group Voice Channel Grant (GRP_V_CH_GRANT)
+    unsigned long opts = bitset_shift_mask(tsbk, 72, 0xff);
+    unsigned long ch = bitset_shift_mask(tsbk, 56, 0xffff);
+    unsigned long ga = bitset_shift_mask(tsbk, 40, 0xffff);
+    unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
+
+    message.message_type = GRANT;
+    message.talkgroup = ga;
+    message.source = sa;
+    set_service_options(message, opts);
+    set_channel(message, ch, sys_num);
+
+    os << "tsbk00\tChan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch, sys_num);
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
+  } else if (opcode == 0x02) { // Group Voice Channel Grant Update (GRP_V_CH_GRANT_UPDT) : TIA.102-AABC-B-2005 page 34
     // Options are not present in an UPDATE
-
-    if (mfrid == 0x90) {
-        // unsigned long opts = bitset_shift_mask(tsbk, 72, 0xff);  // not required for anything
-        bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
-        bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
-        bool duplex = (bool)bitset_shift_mask(tsbk, 72, 0x20);
-        bool mode = (bool)bitset_shift_mask(tsbk, 72, 0x10);
-        int priority = bitset_shift_mask(tsbk, 72, 0x07);
-        
-        unsigned long ch = bitset_shift_mask(tsbk, 56, 0xffff);
-        unsigned long sg = bitset_shift_mask(tsbk, 40, 0xffff);
-        unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
-        unsigned long f = channel_id_to_frequency(ch, sys_num);
-
-        message.message_type = GRANT;
-        message.freq = f;
-        message.talkgroup = sg;
-        message.source = sa;
-        
-        message.encrypted = encrypted;
-        message.emergency = emergency;
-        message.duplex = duplex;
-        message.mode = mode;
-        message.priority = priority;
-
-      if (get_tdma_slot(ch, sys_num) >= 0) {
-        message.phase2_tdma = true;
-        message.tdma_slot = get_tdma_slot(ch, sys_num);
-      } else {
-        message.phase2_tdma = false;
-        message.tdma_slot = 0;
-      }
-
-      os << "tsbk02\tMOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa;
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
-    } else {
-      unsigned long ch1 = bitset_shift_mask(tsbk, 64, 0xffff);
-      unsigned long ga1 = bitset_shift_mask(tsbk, 48, 0xffff);
-      unsigned long ch2 = bitset_shift_mask(tsbk, 32, 0xffff);
-      unsigned long ga2 = bitset_shift_mask(tsbk, 16, 0xffff);
-      unsigned long f1 = channel_id_to_frequency(ch1, sys_num);
-      unsigned long f2 = channel_id_to_frequency(ch2, sys_num);
-
-      message.message_type = UPDATE;
-      message.freq = f1;
-      message.talkgroup = ga1;
-
-      if (get_tdma_slot(ch1, sys_num) >= 0) {
-        message.phase2_tdma = true;
-        message.tdma_slot = get_tdma_slot(ch1, sys_num);
-      } else {
-        message.phase2_tdma = false;
-        message.tdma_slot = 0;
-      }
-
-      // Second pair: skip an exact repeat of the first and the null group. Both pairs can be on one TDMA carrier, so don't compare frequencies.
-      if (((ch2 != ch1) || (ga2 != ga1)) && (ga2 != 0) && (ch2 != 65535)) {
-        messages.push_back(message);
-        message.freq = f2;
-        message.talkgroup = ga2;
-
-        if (get_tdma_slot(ch2, sys_num) >= 0) {
-          message.phase2_tdma = true;
-          message.tdma_slot = get_tdma_slot(ch2, sys_num);
-        } else {
-          message.phase2_tdma = false;
-          message.tdma_slot = 0;
-        }
-
-        os << "tsbk02\tGrant Update 2nd\tChannel ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(f2) << "\tga " << std::setw(7) << ga2 << "\tTDMA " << get_tdma_slot(ch2, sys_num) << " | ";
-
-        message.meta = os.str();
-        
-      }
-      os << "tsbk02\tGrant Update\tChannel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) << "\tga " << std::setw(7) << ga1 << "\tTDMA " << get_tdma_slot(ch1, sys_num);
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
-    }
+    decode_grant_update_pairs(tsbk, "tsbk02\tGrant Update", message, messages, sys_num);
   } else if (opcode == 0x03) { //  Group Voice Channel Update-Explicit (GRP_V_CH_GRANT_UPDT_EXP)
     // group voice chan grant update exp : TIA.102-AABC-B-2005 page 56
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
+    bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
+    bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
+    unsigned long ch1 = bitset_shift_mask(tsbk, 48, 0xffff);
+    // unsigned long ch2 = bitset_shift_mask(tsbk, 32, 0xffff);
+    unsigned long ga1 = bitset_shift_mask(tsbk, 16, 0xffff);
 
-    if (mfrid == 0x90) { // MOT_GRG_CN_GRANT_UPDT  // MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE // Service Options are not in the Moto version of the message
+    message.message_type = UPDATE;
+    message.talkgroup = ga1;
+    message.emergency = emergency;
+    message.encrypted = encrypted;
+    set_channel(message, ch1, sys_num);
 
-      unsigned long ch1 = bitset_shift_mask(tsbk, 64, 0xffff);
-      unsigned long sg1 = bitset_shift_mask(tsbk, 48, 0xffff);
-      unsigned long ch2 = bitset_shift_mask(tsbk, 32, 0xffff);
-      unsigned long sg2 = bitset_shift_mask(tsbk, 16, 0xffff);
-
-      unsigned long f1 = channel_id_to_frequency(ch1, sys_num);
-      unsigned long f2 = channel_id_to_frequency(ch2, sys_num);
-
-      message.message_type = UPDATE;
-      message.freq = f1;
-      message.talkgroup = sg1;
-
-      if (get_tdma_slot(ch1, sys_num) >= 0) {
-        message.phase2_tdma = true;
-        message.tdma_slot = get_tdma_slot(ch1, sys_num);
-      } else {
-        message.phase2_tdma = false;
-        message.tdma_slot = 0;
-      }
-
-      if (((ch2 != ch1) || (sg2 != sg1)) && (sg2 != 0)) { // as for GRP_V_CH_GRANT_UPDT above
-        messages.push_back(message);
-        message.freq = f2;
-        message.talkgroup = sg2;
-        if (get_tdma_slot(ch2, sys_num) >= 0) {
-          message.phase2_tdma = true;
-          message.tdma_slot = get_tdma_slot(ch2, sys_num);
-        } else {
-          message.phase2_tdma = false;
-          message.tdma_slot = 0;
-        }
-        os << "MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE(0x03): \tChannel ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(f2) << "\tsg " << std::setw(7) << sg2 << "\tTDMA " << get_tdma_slot(ch2, sys_num);
-        message.meta = os.str();
-        BOOST_LOG_TRIVIAL(debug) << os.str();
-      }
-      os << "MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE(0x03): \tChannel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) << "\tsg " << std::setw(7) << sg1 << "\tTDMA " << get_tdma_slot(ch1, sys_num);
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
-    } else {
-      bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
-      bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
-      // bool duplex = (bool)bitset_shift_mask(tsbk, 72, 0x20);
-      // bool mode = (bool)bitset_shift_mask(tsbk, 72, 0x10);
-      // int priority = bitset_shift_mask(tsbk, 72, 0x07);
-
-      unsigned long ch1 = bitset_shift_mask(tsbk, 48, 0xffff);
-      // unsigned long ch2 = bitset_shift_mask(tsbk, 32, 0xffff);
-      unsigned long ga1 = bitset_shift_mask(tsbk, 16, 0xffff);
-      unsigned long f1 = channel_id_to_frequency(ch1, sys_num);
-      // unsigned long f2 = channel_id_to_frequency(ch2, sys_num);
-
-      message.message_type = UPDATE;
-      message.freq = f1;
-      message.talkgroup = ga1;
-      message.emergency = emergency;
-      message.encrypted = encrypted;
-      if (get_tdma_slot(ch1, sys_num) >= 0) {
-        message.phase2_tdma = true;
-        message.tdma_slot = get_tdma_slot(ch1, sys_num);
-      } else {
-        message.phase2_tdma = false;
-        message.tdma_slot = 0;
-      }
-
-      os << "tsbk03\tExplicit Grant Update\tTX Channel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) << "\tFNE TX Channel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(f1) << "\tga " << std::setw(7) << ga1 << "\tTDMA " << get_tdma_slot(ch1, sys_num);
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
-    }
-  } else if ((opcode == 0x04) && (bitset_shift_mask(tsbk, 80, 0xff) == 0)) { //  Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT), standard MFID only
-                               // unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    // The abbreviated format has no Service Options; octets 2-3 are the Channel.
+    os << "tsbk03\tExplicit Grant Update\tTX Channel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga1 << "\tTDMA " << get_tdma_slot(ch1, sys_num);
+    message.meta = os.str();
+    BOOST_LOG_TRIVIAL(debug) << os.str();
+  } else if ((opcode == 0x04) || (opcode == 0x06)) {
+    // Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT, TIA-102.AABC-D 4.2.5.1) and its Grant Update
+    // (UU_V_CH_GRANT_UPDT) share one layout. The abbreviated format has no Service Options; octets 2-3 are the Channel.
+    bool is_grant = (opcode == 0x04);
     unsigned long ch = bitset_shift_mask(tsbk, 64, 0xffff);
-    unsigned long f = channel_id_to_frequency(ch, sys_num);
-    unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
     unsigned long ta = bitset_shift_mask(tsbk, 40, 0xffffff);
+    unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
 
-    message.message_type = UU_V_GRANT;
-    message.freq = f;
+    message.message_type = is_grant ? UU_V_GRANT : UU_V_UPDATE;
     message.talkgroup = ta;
     message.source = sa;
-    if (get_tdma_slot(ch, sys_num) >= 0) {
-      message.phase2_tdma = true;
-      message.tdma_slot = get_tdma_slot(ch, sys_num);
-    } else {
-      message.phase2_tdma = false;
-      message.tdma_slot = 0;
-    }
+    set_channel(message, ch, sys_num);
 
-    BOOST_LOG_TRIVIAL(debug) << "tsbk04\tUnit to Unit Chan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
+    BOOST_LOG_TRIVIAL(debug) << (is_grant ? "tsbk04\tUnit to Unit Chan Grant" : "tsbk06\tUnit to Unit Chan Update") << "\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
   } else if (opcode == 0x05) { // Unit To Unit Answer Request
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    if (mfrid == 0x90) { // MOTOROLA_OSP_TRAFFIC_CHANNEL_ID
-      os << "MOTOROLA_OSP_TRAFFIC_CHANNEL_ID(0x05):";
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
-    } else {
-      bool emergency = (bool)bitset_shift_mask(tsbk, 72, 0x80);
-      bool encrypted = (bool)bitset_shift_mask(tsbk, 72, 0x40);
-      bool duplex = (bool)bitset_shift_mask(tsbk, 72, 0x20);
-      bool mode = (bool)bitset_shift_mask(tsbk, 72, 0x10);
-      int priority = bitset_shift_mask(tsbk, 72, 0x07);
-      unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
-      unsigned long si = bitset_shift_mask(tsbk, 40, 0xffffff);
-
-      message.message_type = UU_ANS_REQ;
-      message.emergency = emergency;
-      message.encrypted = encrypted;
-      message.duplex = duplex;
-      message.mode = mode;
-      message.priority = priority;
-      message.source = sa;
-      message.talkgroup = si;
-
-      BOOST_LOG_TRIVIAL(debug) << "tsbk05\tUnit To Unit Answer Request\tsa " << sa << "\tSource ID: " << si;
-    }
-  } else if ((opcode == 0x06) && (bitset_shift_mask(tsbk, 80, 0xff) == 0)) { //  Unit to Unit Voice Channel Grant Update (UU_V_CH_GRANT_UPDT), standard MFID only
-    // unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    //  unsigned long opts  = bitset_shift_mask(tsbk,72,0xff);
-
-
-    unsigned long ch = bitset_shift_mask(tsbk, 64, 0xffff);
-    unsigned long f = channel_id_to_frequency(ch, sys_num);
+    unsigned long opts = bitset_shift_mask(tsbk, 72, 0xff);
     unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
-    unsigned long ta = bitset_shift_mask(tsbk, 40, 0xffffff);
+    unsigned long si = bitset_shift_mask(tsbk, 40, 0xffffff);
 
-    message.message_type = UU_V_UPDATE;
-    message.freq = f;
-    message.talkgroup = ta;
+    message.message_type = UU_ANS_REQ;
     message.source = sa;
-    if (get_tdma_slot(ch, sys_num) >= 0) {
-      message.phase2_tdma = true;
-      message.tdma_slot = get_tdma_slot(ch, sys_num);
-    } else {
-      message.phase2_tdma = false;
-      message.tdma_slot = 0;
-    }
+    message.talkgroup = si;
+    set_service_options(message, opts);
 
-    BOOST_LOG_TRIVIAL(debug) << "tsbk06\tUnit to Unit Chan Update\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(f) << "\tTarget ID: " << std::setw(7) << ta << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tSource ID: " << sa;
+    BOOST_LOG_TRIVIAL(debug) << "tsbk05\tUnit To Unit Answer Request\tsa " << sa << "\tSource ID: " << si;
   } else if (opcode == 0x08) {
     BOOST_LOG_TRIVIAL(debug) << "tsbk08: Telephone Interconnect Voice Channel Grant";
   } else if (opcode == 0x09) {
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    if (mfrid == 0x90) { // MOTOROLA_OSP_SYSTEM_LOADING
-      unsigned long mk = bitset_shift_mask(tsbk, 76, 0xf);
-      unsigned long ms = bitset_shift_mask(tsbk, 70, 0xff);
-      unsigned long value = bitset_shift_mask(tsbk, 64, 0xffff);
-      
-      os << "MOTOROLA_OSP_SYSTEM_LOADING(0x09): \tScan Marker: " <<  std::dec << mk << std::setw(4) << ms << " microslots (" << std::hex << std::setfill('0') << std::setw(4) << value << ")";
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
-    } else {
-      BOOST_LOG_TRIVIAL(debug) << "tsbk09: Telephone Interconnect Voice Channel Grant Update";
-    }
+    BOOST_LOG_TRIVIAL(debug) << "tsbk09: Telephone Interconnect Voice Channel Grant Update";
   } else if (opcode == 0x0a) {
     BOOST_LOG_TRIVIAL(debug) << "tsbk0a: Telephone Interconnect Answer Request";
   } else if (opcode == 0x14) {
@@ -829,89 +670,45 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
 
     BOOST_LOG_TRIVIAL(debug) << "tsbk2f\tUnit Deregistration ACK\tSource ID: " << std::setw(7) << si;
   } else if (opcode == 0x30) {
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
-    if (mfrid == 0xA4) { // GRG_EXENC_CMD (M/A-COM patch)
-      // unsigned long grg_t = bitset_shift_mask(tsbk, 79, 0x1);
-      unsigned long grg_g = bitset_shift_mask(tsbk, 78, 0x1);
-      unsigned long grg_a = bitset_shift_mask(tsbk, 77, 0x01);
-      // unsigned long grg_ssn = bitset_shift_mask(tsbk, 72, 0x1f);  //TODO: SSN should be stored and checked
-      unsigned long sg = bitset_shift_mask(tsbk, 56, 0xffff);
-      // unsigned long keyid = bitset_shift_mask(tsbk, 40, 0xffff);
-      unsigned long rta = bitset_shift_mask(tsbk, 16, 0xffffff);
-      // unsigned long algid = (rta >> 16) & 0xff;
-      unsigned long ga = rta & 0xffff;
-      if (grg_a == 1) {   // Activate
-        if (grg_g == 1) { // Group request
-          message.message_type = PATCH_ADD;
-          PatchData harris_patch_data;
-          harris_patch_data.sg = sg;
-          harris_patch_data.ga1 = ga;
-          harris_patch_data.ga2 = ga;
-          harris_patch_data.ga3 = ga;
-          message.patch_data = harris_patch_data;
-          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM GROUP REQUEST PATCH sg TGID is " << sg << " patched with TGID " << ga;
-        } else { // Unit request: the target is a radio, not a talkgroup, so there is nothing to patch
-          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST REGROUP sg TGID is " << sg << " with unit " << rta;
-        }
-      } else {            // Deactivate
-        if (grg_g == 1) { // Group request
-          message.message_type = PATCH_DELETE;
-          PatchData harris_patch_data;
-          harris_patch_data.sg = sg;
-          harris_patch_data.ga1 = ga;
-          harris_patch_data.ga2 = ga;
-          harris_patch_data.ga3 = ga;
-          message.patch_data = harris_patch_data;
-          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM GROUP REQUEST PATCH DELETE for sg " << sg << " with TGID " << ga;
-        } else { // Unit request
-          BOOST_LOG_TRIVIAL(debug) << "tsbk30 M/A-COM UNIT REQUEST REGROUP DELETE for sg " << sg << " with unit " << rta;
-        }
-      }
-    } else {
-      BOOST_LOG_TRIVIAL(debug) << "tsbk30 TDMA SYNCHRONIZATION BROADCAST";
-    }
+    BOOST_LOG_TRIVIAL(debug) << "tsbk30 TDMA SYNCHRONIZATION BROADCAST";
   } else if (opcode == 0x31) { //
     BOOST_LOG_TRIVIAL(debug) << "tsbk31 AUTHENTICATION DEMAND";
   } else if (opcode == 0x32) { //
     BOOST_LOG_TRIVIAL(debug) << "tsbk32 AUTHENTICATION RESPONSE";
   } else if (opcode == 0x33) { // iden_up_tdma
-    unsigned long mfrid = bitset_shift_mask(tsbk, 80, 0xff);
+    unsigned long iden = bitset_shift_mask(tsbk, 76, 0xf);
+    unsigned long channel_type = bitset_shift_mask(tsbk, 72, 0xf);
+    unsigned long toff0 = bitset_shift_mask(tsbk, 58, 0x3fff);
+    unsigned long spac = bitset_shift_mask(tsbk, 48, 0x3ff);
+    unsigned long toff_sign = (toff0 >> 13) & 1;
+    long toff = toff0 & 0x1fff;
 
-    if (mfrid == 0) {
-      unsigned long iden = bitset_shift_mask(tsbk, 76, 0xf);
-      unsigned long channel_type = bitset_shift_mask(tsbk, 72, 0xf);
-      unsigned long toff0 = bitset_shift_mask(tsbk, 58, 0x3fff);
-      unsigned long spac = bitset_shift_mask(tsbk, 48, 0x3ff);
-      unsigned long toff_sign = (toff0 >> 13) & 1;
-      long toff = toff0 & 0x1fff;
-
-      if (toff_sign == 0) {
-        toff = 0 - toff;
-      }
-      unsigned long f1 = bitset_shift_mask(tsbk, 16, 0xffffffff);
-      // Channel Type, TIA-102.AABC-D Table 2.3.40-1; %0110-%1111 are reserved
-      int slots_per_carrier[] = {1, 1, 1, 2, 4, 2};
-      double bandwidth[] = {12.5, 12.5, 6.25, 12.5, 25, 12.5};
-      if (channel_type > 5) {
-        BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " reserved channel type " << channel_type << ", ignored";
+    if (toff_sign == 0) {
+      toff = 0 - toff;
+    }
+    unsigned long f1 = bitset_shift_mask(tsbk, 16, 0xffffffff);
+    // Channel Type, TIA-102.AABC-D Table 2.3.40-1; %0110-%1111 are reserved
+    int slots_per_carrier[] = {1, 1, 1, 2, 4, 2};
+    double bandwidth[] = {12.5, 12.5, 6.25, 12.5, 25, 12.5};
+    if (channel_type > 5) {
+      BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " reserved channel type " << channel_type << ", ignored";
+    } else {
+      bool chan_tdma;
+      if (slots_per_carrier[channel_type] > 1) {
+        chan_tdma = true;
       } else {
-        bool chan_tdma;
-        if (slots_per_carrier[channel_type] > 1) {
-          chan_tdma = true;
-        } else {
-          chan_tdma = false;
-        }
-        Freq_Table temp_table = {
-            iden,              // id;
-            toff * spac * 125, // offset;
-            spac * 125,        // step;
-            f1 * 5,            // frequency;
-            chan_tdma,
-            slots_per_carrier[channel_type], // tdma;
-            bandwidth[channel_type]};
-        add_freq_table(iden, temp_table, sys_num);
-        BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " f " << temp_table.frequency << " offset " << temp_table.offset << " spacing " << temp_table.step << " slots/carrier " << temp_table.slots_per_carrier << " bandwidth " << temp_table.bandwidth;
+        chan_tdma = false;
       }
+      Freq_Table temp_table = {
+          iden,              // id;
+          toff * spac * 125, // offset;
+          spac * 125,        // step;
+          f1 * 5,            // frequency;
+          chan_tdma,
+          slots_per_carrier[channel_type], // tdma;
+          bandwidth[channel_type]};
+      add_freq_table(iden, temp_table, sys_num);
+      BOOST_LOG_TRIVIAL(debug) << "tsbk33 iden up tdma id " << std::dec << iden << " f " << temp_table.frequency << " offset " << temp_table.offset << " spacing " << temp_table.step << " slots/carrier " << temp_table.slots_per_carrier << " bandwidth " << temp_table.bandwidth;
     }
   } else if (opcode == 0x34) { // iden_up vhf uhf
     unsigned long iden = bitset_shift_mask(tsbk, 76, 0xf);
