@@ -316,12 +316,9 @@ namespace gr {
                 HB[27 + i] = gly24128Dec(CW, &errs) & 63;
                 gly_errs += errs;
             }
-            // Reed Solomon (36,20,17) error correction. Decode only the 36 transmitted hexbits, so a
-            // correction landing in the shortened (always zero) part is a failure, and refuse a decode
-            // that uses all of the parity (2v = n-k): on air those are mostly miscorrections.
-            ec = rs16.decode(std::make_pair(HB.data() + 27, HB.data() + 63));
+            ec = rs16.decode(HB); // Reed Solomon (36,20,17) error correction
 
-            if ((ec >= 0) && (ec <= 7)) { // upper limit of 7 corrections
+            if ((ec >= 0) && (ec <= 8)) { // upper limit of 8 corrections
                 j = 27;												// 72 bit MI
                 for (i = 0; i < 9;) {
                     ess_mi[i++] = (uint8_t)  (HB[j  ]         << 2) + (HB[j+1] >> 4);
@@ -392,8 +389,8 @@ namespace gr {
             process_LLDU(A, HB);
 
             int i, j, ec;
-            ec = rs8.decode(std::make_pair(HB.data() + 39, HB.data() + 63)); // Reed Solomon (24,16,9), see process_HDU
-            if ((ec >= 0) && (ec <= 3)) {	// upper limit of 3 corrections
+            ec = rs8.decode(HB); // Reed Solomon (24,16,9) error correction
+            if ((ec >= 0) && (ec <= 4)) {	// upper limit of 4 corrections
                 j = 39;                                                             // 72 bit MI
                 for (i = 0; i < 9;) {
                     next_mi[i++] = (uint8_t)  (HB[j  ]         << 2) + (HB[j+1] >> 4);
@@ -474,8 +471,8 @@ namespace gr {
         }
 
         void p25p1_fdma::process_LCW(std::vector<uint8_t>& HB) {
-            int ec = rs12.decode(std::make_pair(HB.data() + 39, HB.data() + 63)); // Reed Solomon (24,12,13), see process_HDU
-            if ((ec < 0) || (ec > 5)) // upper limit of 5 corrections
+            int ec = rs12.decode(HB); // Reed Solomon (24,12,13) error correction
+            if ((ec < 0) || (ec > 6)) // upper limit of 6 corrections
                 return; // failed CRC
 
             int i, j;
