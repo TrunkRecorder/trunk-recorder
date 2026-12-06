@@ -97,6 +97,7 @@ namespace gr {
                 p25p1_voice_decode p1voice_decode;
                 double error_history[20];
                 long curr_src_id;
+                long encrypted_voice; // (algid << 16) | keyid of voice muted for lack of a key since the last get_encrypted_voice(), or -1
                 long curr_grp_id;
                 long cached_src_id;
                 long cached_grp_id;
@@ -146,6 +147,7 @@ namespace gr {
 
                 long get_curr_src_id();
                 long get_curr_grp_id();
+                long get_encrypted_voice();
                 void reset_rx_status();
                 std::pair<bool,long> get_call_terminated();
                 void reset_call_terminated();

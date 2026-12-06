@@ -1113,6 +1113,7 @@ Call_Data_t Call_Concluder::create_call_data(Call *call, System *sys, const Conf
   call_info.talkgroup_display         = call->get_talkgroup_display();
   call_info.patched_talkgroups        = sys->get_talkgroup_patch(call_info.talkgroup);
   call_info.min_transmissions_removed = 0;
+  call_info.encrypted_transmissions_removed = 0;
   call_info.color_code                = -1;
 
   const std::string loghdr =
@@ -1145,6 +1146,16 @@ Call_Data_t Call_Concluder::create_call_data(Call *call, System *sys, const Conf
     const Transmission &t = *it;
     const std::int64_t seg_ms    = std::max<std::int64_t>(0, t.stop_time_ms - t.start_time_ms);
     const double       seg_len_s = seg_ms / 1000.0;
+
+    if (t.encrypted) {
+      // The audio is silence standing in for voice that could not be decrypted.
+      ++call_info.encrypted_transmissions_removed;
+      BOOST_LOG_TRIVIAL(info) << loghdr << "Removing encrypted transmission src: " << t.source
+                               << " length: " << format_time(seg_len_s);
+      if (checkIfFile(t.filename)) std::remove(t.filename.c_str());
+      it = call_info.transmission_list.erase(it);
+      continue;
+    }
 
     if (seg_len_s < min_tx_s) {
       // BUG FIX: original always logged "Removing" and deleted the file even
@@ -1212,6 +1223,11 @@ Call_Data_t Call_Concluder::create_call_data(Call *call, System *sys, const Conf
     ++it;
   }
 
+  // A call with nothing left but encrypted transmissions is an encrypted call.
+  if (!have_any && (call_info.encrypted_transmissions_removed > 0)) {
+    call_info.encrypted = true;
+  }
+
   if (have_any) {
     call_info.start_time_ms  = min_start_ms;
     call_info.stop_time_ms   = max_stop_ms;
@@ -1243,7 +1259,7 @@ void Call_Concluder::conclude_call(Call *call, System *sys, const Config &config
   }
 
   if (call_info.encrypted) {
-    if (!call_info.transmission_list.empty() || call_info.min_transmissions_removed > 0) {
+    if (!call_info.transmission_list.empty() || call_info.min_transmissions_removed > 0 || call_info.encrypted_transmissions_removed > 0) {
       if (create_call_json(call_info) < 0)
         BOOST_LOG_TRIVIAL(error) << loghdr
             << "\033[0;31mFailed to create metadata JSON for encrypted call\033[0m";

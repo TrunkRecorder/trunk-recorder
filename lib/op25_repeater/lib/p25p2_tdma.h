@@ -63,6 +63,7 @@ public:
 	void reset_call_terminated();
 	long get_ptt_src_id();
 	long get_ptt_grp_id();
+	long get_encrypted_voice();
 private:
 	p25p2_sync sync;
 	p25p2_duid duid;
@@ -89,6 +90,7 @@ private:
 	std::pair<bool,long> terminate_call;
 	long src_id;
 	long grp_id;
+	long encrypted_voice; // (algid << 16) | keyid of voice muted for lack of a key since the last get_encrypted_voice(), or -1
 	long cached_src_id;
 	long cached_grp_id;
 	uint64_t cached_id_timestamp;
