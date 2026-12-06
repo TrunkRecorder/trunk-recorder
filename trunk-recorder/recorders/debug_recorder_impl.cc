@@ -2,7 +2,7 @@
 #include "debug_recorder_impl.h"
 #include "debug_recorder.h"
 #include <boost/log/trivial.hpp>
-#if GNURADIO_VERSION >= 0x030a00
+#if GNURADIO_VERSION >= 0x031000
 #include <gnuradio/network/udp_header_types.h>
 #endif
 
@@ -162,7 +162,7 @@ debug_recorder_impl::debug_recorder_impl(Source *src, std::string address, int p
   starttime = time(NULL);
 
   initialize_prefilter();
-#if GNURADIO_VERSION < 0x030a00
+#if GNURADIO_VERSION < 0x031000
   udp_sink = gr::blocks::udp_sink::make(sizeof(gr_complex), address, port);
 #else
   udp_sink = gr::network::udp_sink::make(sizeof(gr_complex), 1, address, port, HEADERTYPE_NONE, 1472, true);

@@ -129,6 +129,8 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 #endif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
 
 
+# GNURADIO_VERSION holds one decimal digit per hex nibble, so 3.10.13 is 0x031013 and 3.9.0 is
+# 0x030900. Write version checks in the source the same way: 3.10.0 is 0x031000, not 0x030a00.
 math(EXPR GNURADIO_VERSION "(${Gnuradio_VERSION_MAJOR} / 10) << 20 | (${Gnuradio_VERSION_MAJOR} % 10) << 16 | (${Gnuradio_VERSION_MINOR} / 10) << 12 | (${Gnuradio_VERSION_MINOR} % 10) <<  8 | (${Gnuradio_VERSION_PATCH} / 10) <<  4 | (${Gnuradio_VERSION_PATCH} % 10) <<  0   ")
 message(STATUS "GnuRadio Version: " ${GNURADIO_VERSION})
 

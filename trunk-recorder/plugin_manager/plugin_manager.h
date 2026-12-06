@@ -8,7 +8,7 @@
 #include "../systems/system_impl.h"
 
 #include "plugin_api.h"
-#if GNURADIO_VERSION >= 0x030a00
+#if GNURADIO_VERSION >= 0x031000
 #include <boost/function.hpp>
 #endif
 #include <boost/optional/optional.hpp>
