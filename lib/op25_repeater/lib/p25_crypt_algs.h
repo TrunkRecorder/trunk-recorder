@@ -67,6 +67,7 @@ class p25_crypt_algs
         bool process(packed_codeword& PCW, frame_type fr_type, int voice_subframe);
         void reset(void);
         inline void set_debug(int debug) {d_debug = debug;}
+        inline bool has_keys() const { return !d_keys.empty(); }
 };
 
 #endif /* INCLUDED_OP25_REPEATER_P25_CRYPT_ALGS_H  */
