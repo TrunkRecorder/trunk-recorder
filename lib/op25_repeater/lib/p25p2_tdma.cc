@@ -132,6 +132,7 @@ p25p2_tdma::p25p2_tdma(const op25_audio& udp, log_ts& logger, int slotid, int de
     cached_src_id(-1),
     cached_grp_id(-1),
     cached_id_timestamp(0),
+    cached_ids_ended(false),
     voice_codec_cb_(NULL),
     voice_codec_cb_data_(NULL)
 {
@@ -162,10 +163,12 @@ void p25p2_tdma::call_end() {
 	cached_src_id = -1;
 	cached_grp_id = -1;
 	cached_id_timestamp = 0;
+	cached_ids_ended = false;
 }
 
 // Reset voice decoding state between calls: the running error rate, the
-// frame-repeat counter, the previous-frame parameters and both vocoders.
+// frame-repeat counter, the previous-frame parameters, both vocoders and
+// the cached talker IDs used for aliases.
 // Without this a call that ended on a bad signal leaves the error rate high,
 // so the next call on this slot starts muted and cross-fades from the
 // previous call's last sound.
@@ -177,6 +180,10 @@ void p25p2_tdma::clear() {
 	tone_frame = false;
 	software_decoder.clear();
 	vocoder.clear();
+	cached_src_id = -1;
+	cached_grp_id = -1;
+	cached_id_timestamp = 0;
+	cached_ids_ended = false;
 }
 
 void p25p2_tdma::crypt_reset() {
@@ -331,6 +338,7 @@ void p25p2_tdma::handle_mac_ptt(const uint8_t byte_buf[], const unsigned int len
 		cached_src_id = srcaddr;  // Update persistent cache
 		cached_grp_id = grpaddr;  // Update persistent cache
 		cached_id_timestamp = get_time_ms();  // Record when IDs were cached
+		cached_ids_ended = false;
 
 		std::string s = "{\"srcaddr\" : " + std::to_string(srcaddr) + ", \"grpaddr\": " + std::to_string(grpaddr) + "}";
         send_msg(s, -3);
@@ -353,10 +361,21 @@ void p25p2_tdma::handle_mac_end_ptt(const uint8_t byte_buf[], const unsigned int
 
 		//src_id = srcaddr; // the decode for Source Address is not correct
 		grp_id = grpaddr;
-		// Reset cached IDs on call end
-		cached_src_id = -1;
-		cached_grp_id = -1;
-		cached_id_timestamp = 0;
+		// Keep the cached IDs for an alias that finishes after the talker releases PTT. MAC_END_PTT names
+		// the caller that released (TIA-102.BBAD-A 2.3.3.2): if that's the cached talker, the alias age
+		// counts from here; if it names someone else, the cache is stale; if it's 0 or $FFFFFF, leave the
+		// cache and its age alone. The IDs are dropped at the next voice frame unless a MAC_PTT or Group
+		// Voice Channel User replaces them first.
+		if (cached_src_id != -1) {
+			if (srcaddr == cached_src_id && grpaddr == cached_grp_id) {
+				cached_id_timestamp = get_time_ms();
+			} else if (srcaddr != 0 && srcaddr != 0xffffff) {
+				cached_src_id = -1;
+				cached_grp_id = -1;
+				cached_id_timestamp = 0;
+			}
+			cached_ids_ended = true;
+		}
 
         if (d_debug >= 10)
                 fprintf(stderr, "%s MAC_END_PTT: colorcd=0x%03x, srcaddr=%u, grpaddr=%u, rs_errs=%d\n", logts.get(d_msgq_id), colorcd, srcaddr, grpaddr, rs_errs);
@@ -408,10 +427,10 @@ void p25p2_tdma::handle_mac_hangtime(const uint8_t byte_buf[], const unsigned in
 	terminate_call = std::pair<bool, long>(true, output_queue_decode.size());
 	// reset crypto parameters
 	reset_ess();
-	// Reset cached IDs - forces alias deferral until next MAC_PTT establishes new IDs
-	cached_src_id = -1;
-	cached_grp_id = -1;
-	cached_id_timestamp = 0;
+	// Voice has ended: keep the cached IDs (and any Group Voice Channel User in this PDU) for an alias that
+	// finishes in hangtime, but drop them at the next voice frame unless a MAC_PTT or Group Voice Channel
+	// User replaces them first
+	cached_ids_ended = true;
 }
 
 
@@ -464,6 +483,7 @@ void p25p2_tdma::decode_mac_msg(const uint8_t byte_buf[], const unsigned int len
 					cached_src_id = srcaddr;			 // Update persistent cache
 					cached_grp_id = grpaddr;			 // Update persistent cache
 					cached_id_timestamp = get_time_ms(); // Record when IDs were cached
+					cached_ids_ended = false;
 				}
 				break;
 			case 0x08: // Null Avoid Zero Bias Message
@@ -500,6 +520,7 @@ void p25p2_tdma::decode_mac_msg(const uint8_t byte_buf[], const unsigned int len
 					cached_src_id = srcaddr;			 // Update persistent cache
 					cached_grp_id = grpaddr;			 // Update persistent cache
 					cached_id_timestamp = get_time_ms(); // Record when IDs were cached
+					cached_ids_ended = false;
 				}
 				break;
 			default:
@@ -737,6 +758,15 @@ void p25p2_tdma::handle_voice_frame(const uint8_t dibits[], int slot, int voice_
 	int K;
 	int rc = -1;
 	frame_type fr_type = FT_4V_0;
+
+	// Voice after MAC_END_PTT or MAC_HANGTIME with no MAC_PTT or Group Voice Channel User since is a new
+	// transmission whose MAC_PTT was missed, so the cached IDs belong to the previous talker
+	if (cached_ids_ended) {
+		cached_src_id = -1;
+		cached_grp_id = -1;
+		cached_id_timestamp = 0;
+		cached_ids_ended = false;
+	}
 
 	// Deinterleave and figure out frame type:
 	errs = vf.process_vcw(&errs_mp, dibits, b, u);
