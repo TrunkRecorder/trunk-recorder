@@ -66,6 +66,8 @@ dmr_slot::dmr_slot(const int chan, log_ts& logger, const int debug, int msgq_id,
 {
 	memset(d_slot, 0, sizeof(d_slot));
 	d_cc = 0;
+	d_cc_candidate = 0;
+	d_cc_mismatches = 0;
 	d_src_id = -1;
 	d_dst_id = -1;
 	d_slot_type.clear();
@@ -94,7 +96,6 @@ dmr_slot::load_slot(const uint8_t slot[], uint64_t sl_type) {
 	bool is_voice_frame = false;
 	d_src_id = -1;
 	d_dst_id = -1;
-	d_cc = 0;
 	d_terminated = std::pair<bool,long>(false, 0);
 	memcpy(d_slot, slot, sizeof(d_slot));
 
@@ -137,6 +138,37 @@ dmr_slot::load_slot(const uint8_t slot[], uint64_t sl_type) {
 	return is_voice_frame;
 }
 
+// Validate a received color code against the one learned for this carrier. This is necessary
+// because FEC can pass even with garbage data. A recorder is retuned between calls and the next
+// carrier may use a different color code, so the same new value seen on CC_RELEARN_COUNT
+// bursts in a row replaces the learned one.
+bool
+dmr_slot::check_cc(uint8_t cc) {
+	if (d_cc == cc) {
+		d_cc_mismatches = 0;
+		return true;
+	}
+	if (d_cc == 0x0) {
+		d_cc = cc;
+		d_cc_mismatches = 0;
+		return true;
+	}
+	if (cc == d_cc_candidate) {
+		d_cc_mismatches++;
+	} else {
+		d_cc_candidate = cc;
+		d_cc_mismatches = 1;
+	}
+	if (d_cc_mismatches < CC_RELEARN_COUNT)
+		return false;
+	if (d_debug >= 10) {
+		fprintf(stderr, "%s Slot(%d), CC changed (%x) -> (%x)\n", logts.get(d_msgq_id), d_chan, d_cc, cc);
+	}
+	d_cc = cc;
+	d_cc_mismatches = 0;
+	return true;
+}
+
 bool
 dmr_slot::decode_slot_type() {
 	bool rc = true;
@@ -153,10 +185,7 @@ dmr_slot::decode_slot_type() {
 	if ((gly_errs < 0) || (gly_errs > 2))
 		return false;
 	
-	uint8_t slot_cc = get_slot_cc();
-	if ((d_cc != slot_cc) && (d_cc == 0x0))
-		d_cc = slot_cc;
-	else if (d_cc != slot_cc)
+	if (!check_cc(get_slot_cc()))
 		return false;
 
 	if (d_debug >= 10) {
@@ -264,10 +293,11 @@ dmr_slot::decode_csbk(uint8_t* csbk) {
 #endif
 
 	// pack and send up the stack
-	std::string csbk_msg(10,0);
+	std::string csbk_msg(11,0); // trailing byte: color code, see decode_vlch
 	for (int i = 0; i < 80; i++) {
 		csbk_msg[i/8] = (csbk_msg[i/8] << 1) + csbk[i];
 	}
+	csbk_msg[10] = d_cc;
 	send_msg(csbk_msg, M_DMR_SLOT_CSBK);
 
 	// Extract parameters for logging purposes
@@ -423,7 +453,7 @@ dmr_slot::decode_pdp_header(uint8_t* dhdr) {
 		uint8_t  pdp_gf   = dhdr[0] & 0x1;
 		uint8_t  pdp_dpf  = extract(dhdr, 4, 8);
 		uint8_t  pdp_sap  = extract(dhdr, 8, 12);
-		uint8_t  pdp_poc  = extract(dhdr, 12, 16);
+		uint8_t  pdp_poc  = (dhdr[3] << 4) | extract(dhdr, 12, 16); // 5 bits, MSB in octet 0 (TS 102 361-1 Table 9.10, 9.15)
 		uint8_t  pdp_bf   = extract(dhdr, 65, 72);
 
 		// Convert bits to bytes and save all except CRC for later
@@ -506,11 +536,14 @@ dmr_slot::decode_pdp_12data(uint8_t* pdp) {
 		d_src_id = get_dhdr_src();
 
 		if (d_debug >= 10) {
-			int d_len = d_pdp.size() - (d_pdp_poc + 4);
-			char szData[(d_len * 3) + 1];
-			for (int i = 0; i < d_len; i++)
-				sprintf((szData + (i *3)), "%02x ", d_pdp[i]);
-			fprintf(stderr, "%s Slot(%d), CC(%x), PDP RATE 1/2 DATA DEST(%u), SOURCE(%u) : %s\n", logts.get(d_msgq_id), d_chan, get_slot_cc(), get_dhdr_dst(), get_dhdr_src(), szData);
+			int d_len = (int)d_pdp.size() - (d_pdp_poc + 4); // user data excludes pad and CRC-32
+			std::string szData;
+			for (int i = 0; i < d_len; i++) {
+				char hex[4];
+				snprintf(hex, sizeof(hex), "%02x ", d_pdp[i]);
+				szData += hex;
+			}
+			fprintf(stderr, "%s Slot(%d), CC(%x), PDP RATE 1/2 DATA DEST(%u), SOURCE(%u) : %s\n", logts.get(d_msgq_id), d_chan, get_slot_cc(), get_dhdr_dst(), get_dhdr_src(), szData.c_str());
 		}
 	}
 
@@ -550,11 +583,14 @@ dmr_slot::decode_pdp_34data(uint8_t* pdp) {
 		d_src_id = get_dhdr_src();
 		
 		if (d_debug >= 10) {
-			int d_len = d_pdp.size() - (d_pdp_poc + 4);
-			char szData[(d_len * 3) + 1];
-			for (int i = 0; i < d_len; i++)
-				sprintf((szData + (i *3)), "%02x ", d_pdp[i]);
-			fprintf(stderr, "%s Slot(%d), CC(%x), PDP RATE 3/4 DATA DEST(%u), SOURCE(%u) : %s\n", logts.get(d_msgq_id), d_chan, get_slot_cc(), get_dhdr_dst(), get_dhdr_src(), szData);
+			int d_len = (int)d_pdp.size() - (d_pdp_poc + 4); // user data excludes pad and CRC-32
+			std::string szData;
+			for (int i = 0; i < d_len; i++) {
+				char hex[4];
+				snprintf(hex, sizeof(hex), "%02x ", d_pdp[i]);
+				szData += hex;
+			}
+			fprintf(stderr, "%s Slot(%d), CC(%x), PDP RATE 3/4 DATA DEST(%u), SOURCE(%u) : %s\n", logts.get(d_msgq_id), d_chan, get_slot_cc(), get_dhdr_dst(), get_dhdr_src(), szData.c_str());
 		}
 	}
 
@@ -573,7 +609,7 @@ dmr_slot::decode_vlch(uint8_t* vlch) {
 		return false;
 
 	// send up the stack
-	std::string lc_msg(12,0);
+	std::string lc_msg(13,0); // trailing byte: color code, not part of the LC itself
 	for (int i = 0; i < 12; i++) {
 		if (d_lc.size() <= i) {
 			//std::cerr << "ERROR: d_lc.size()=" << d_lc.size() << " i=" << i << std::endl;
@@ -581,6 +617,7 @@ dmr_slot::decode_vlch(uint8_t* vlch) {
 		}
 		lc_msg[i] = d_lc[i];
 	}
+	lc_msg[12] = d_cc;
 	send_msg(lc_msg, M_DMR_SLOT_VLC);
 
 	d_src_id = get_lc_srcaddr();
@@ -606,7 +643,7 @@ dmr_slot::decode_tlc(uint8_t* tlc) {
 		return false;
 
 	// send up the stack
-	std::string lc_msg(12,0);
+	std::string lc_msg(13,0); // trailing byte: color code, not part of the LC itself
 	for (int i = 0; i < 12; i++) {
 		if (d_lc.size() <= i) {
 			// std::cerr << "ERROR: d_lc.size()=" << d_lc.size() << " i=" << i << std::endl;
@@ -614,6 +651,7 @@ dmr_slot::decode_tlc(uint8_t* tlc) {
 		}
 		lc_msg[i] = d_lc[i];
 	}
+	lc_msg[12] = d_cc;
 	send_msg(lc_msg, M_DMR_SLOT_TLC);
 
 	d_src_id = get_lc_srcaddr();
@@ -706,7 +744,7 @@ dmr_slot::decode_emb() {
 	// validate correct color code received
 	// this is necessary because FEC can pass even with garbage data
 	uint8_t emb_cc = (emb_sig[0] << 3) + (emb_sig[1] << 2) + (emb_sig[2] << 1) + emb_sig[3];
-	if (d_cc != emb_cc)
+	if (!check_cc(emb_cc))
 		return false;
 
 	uint8_t emb_pi = emb_sig[4];
@@ -800,7 +838,6 @@ dmr_slot::decode_embedded_lc() {
 	// Hamming (16,11,4) check each row except the last one
 	for (unsigned int a = 0; a < 112; a += 16) {
 		if (!CHamming::decode16114(data + a))
-			std::cerr << "EMB LC Hamming error" << std::endl;
 			return false;
 	}
 
@@ -808,7 +845,6 @@ dmr_slot::decode_embedded_lc() {
 	for (unsigned int a = 0; a < 16; a++) {
 		bool parity = data[a + 0] ^ data[a + 16] ^ data[a + 32] ^ data[a + 48] ^ data[a + 64] ^ data[a + 80] ^ data[a + 96] ^ data[a + 112];
 		if (parity)
-			std::cerr << "EMB LC parity error" << std::endl;
 			return false;
 	}
 
@@ -846,10 +882,11 @@ dmr_slot::decode_embedded_lc() {
 		d_lc_valid = true;
 
 		// send up the stack
-		std::string lc_msg(9,0);
+		std::string lc_msg(10,0); // trailing byte: color code, see decode_vlch
 		for (int i = 0; i < 9; i++) {
 			lc_msg[i] = d_lc[i];
 		}
+		lc_msg[9] = d_cc;
 		send_msg(lc_msg, M_DMR_SLOT_ELC);
 
 		if (d_debug >=10) {

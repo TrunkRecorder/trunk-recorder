@@ -195,6 +195,7 @@ namespace gr {
         void p25p1_fdma::set_debug(int debug)
         {
             d_debug = debug;
+            crypt_algs.set_debug(debug);
             framer->set_debug(debug);
         }
 
@@ -415,6 +416,16 @@ namespace gr {
                             next_mi[0], next_mi[1], next_mi[2], next_mi[3], next_mi[4], next_mi[5], next_mi[6], next_mi[7], next_mi[8],
                             ec); 
                 }
+            }
+
+            // With no key loaded there is nothing to decrypt with, so apply a newly received
+            // encrypted AlgId before this LDU2's voice is processed. Otherwise LDU2 is decoded
+            // under the previous (cleared) crypto state and its 180 ms of vocoder output reaches
+            // the audio sink before the gate engages. When keys are loaded the original ordering
+            // is kept so that the MI and keystream sequencing used for decryption are unchanged.
+            if (!crypt_algs.has_keys() && next_ess_valid && (next_algid != 0x80)) {
+                ess_algid = next_algid;
+                ess_keyid = next_keyid; // reported with the muted voice
             }
 
             process_voice(A, FT_LDU2);
@@ -765,7 +776,7 @@ namespace gr {
                 blks = deinterleave_buf[0][6] & 0x7f;
 
                 if ((sap == 61) && ((fmt == 0x17) || (fmt == 0x15))) { // Multi Block Trunking messages
-                    if ((blks > deinterleave_buf.size()) || (deinterleave_buf.size() == 1))
+                    if ((blks == 0) || (blks >= deinterleave_buf.size()))
                         return; // insufficient blocks available
 
                     uint32_t crc1 = crc32(deinterleave_buf[1].data(), ((blks * 12) - 4) * 8);

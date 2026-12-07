@@ -17,7 +17,8 @@
 #define OSW_QUEUE_RESET_CMD 0xFFE
 #define M_SMARTNET_TIMEOUT -1
 #define M_SMARTNET_OSW 0
-#define M_SMARTNET_BAD_OSW -2 // Assumed value for Bad OSW
+#define M_SMARTNET_BAD_OSW -2 // sent by rx_smartnet on sync loss or CRC failure
+#define OBT_RX_CHAN_LIMIT 760  // OBT rx channels are 0-759; 0x2f8 and above are opcodes
 #define M_SMARTNET_END_PTT 15
 
 struct OSW {

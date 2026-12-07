@@ -39,6 +39,7 @@ enum data_state { DATA_INVALID = 0, DATA_VALID, DATA_INCOMPLETE };
 
 static const unsigned int DMR_SYNC_THRESHOLD       = 6;
 static const unsigned int DMR_SYNC_MAGICS_COUNT    = 9;
+static const int          CC_RELEARN_COUNT         = 3; // bursts in a row with the same new color code before it replaces the learned one
 static const uint64_t     DMR_SYNC_MAGICS[]        = {DMR_BS_VOICE_SYNC_MAGIC,
 						      DMR_BS_DATA_SYNC_MAGIC,
 						      DMR_MS_VOICE_SYNC_MAGIC,
@@ -76,6 +77,10 @@ public:
 	int get_dst_id();
 	int get_cc();
 	std::pair<bool,long> get_terminated();
+	// The color code is the carrier's, the same on both timeslots: a slot that hasn't learned one (0)
+	// takes the other slot's, so a voice call with no data burst on its own slot (no header, as from a
+	// base station that starts straight in voice superframes) still has its EMBs accepted.
+	inline void adopt_cc(uint8_t cc) { if (d_cc == 0x0) d_cc = cc; };
 
 private:
 	uint8_t     d_slot[SLOT_SIZE];	// array of bits comprising the current slot
@@ -99,7 +104,9 @@ private:
 	bool        d_pi_valid;		// flag indicating if PI data is valid
 	bool        d_dhdr_valid;	// flag indicating if DHDR data is valid
 	uint64_t    d_type;
-	uint8_t     d_cc;
+	uint8_t     d_cc;			// color code learned for this carrier (0 = not yet learned)
+	uint8_t     d_cc_candidate;	// differing color code seen on recent bursts
+	int         d_cc_mismatches;	// consecutive bursts carrying d_cc_candidate
 	int         d_msgq_id;
 	int         d_debug;
 	int         d_chan;
@@ -114,6 +121,7 @@ private:
 	gr::msg_queue::sptr d_msg_queue;
 
 	void send_msg(const std::string& m_buf, const int m_type);
+	bool check_cc(uint8_t cc);
 	bool decode_slot_type();
 	bool decode_csbk(uint8_t* csbk);
 	bool decode_mbc_header(uint8_t* mbc);

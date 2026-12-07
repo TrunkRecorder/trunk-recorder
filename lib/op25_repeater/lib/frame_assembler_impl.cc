@@ -86,6 +86,7 @@ namespace gr {
         }
 
         void frame_assembler_impl::set_debug(int debug) {
+            d_debug = debug;
             if (d_sync)
                 d_sync->set_debug(debug);
         }

@@ -261,7 +261,7 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
              // Two-OSW private call voice grant/update (sent for duration of the call)
              if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET OBT PRIVATE CALL";
         } 
-        else if (osw2.ch_tx && osw1.ch_rx && !osw2.grp && !osw1.grp &&(osw1.addr != 0) && (osw2.addr != 0)) {
+        else if (osw2.ch_tx && osw1.ch_rx && !osw2.grp && !osw1.grp && (osw1.addr != 0) && (osw2.addr == 0)) {
              // Two-OSW interconnect call voice grant/update (sent for duration of the call) Line 933
              if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET OBT INTERCONNECT CALL";
         }
@@ -340,7 +340,7 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
              if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET ANALOG PRIVATE CALL src(" << std::dec << osw1.addr << ") dst(" << osw2.addr << ")";
         }
         // Two-OSW interconnect call voice grant/update (sent for duration of the call)
-        else if (osw1.ch_rx && !osw1.grp && (osw1.addr != 0) && (osw2.addr != 0)) {
+        else if (osw1.ch_rx && !osw1.grp && (osw1.addr != 0) && (osw2.addr == 0)) {
              // Interconnect Call
              if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET INTERCONNECT CALL src(" << std::dec << osw1.addr << ") dst(" << osw2.addr << ")";
         } 
@@ -428,9 +428,10 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
 
                 if ((osw1.addr & 0xFC00) == 0x2800 && osw1.grp) {
                     // System ID + control channel broadcast
+                    double cc_freq = get_freq(osw1.addr & 0x3ff);
                     this->rx_sys_id = osw2.addr;
-                    this->rx_cc_freq = osw0.f_rx * 1000000.0;
-                    if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET CC2 sys(" << std::hex << this->rx_sys_id << ") freq(" << osw0.f_rx << ")";
+                    this->rx_cc_freq = cc_freq * 1000000.0;
+                    if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET CC2 sys(" << std::hex << this->rx_sys_id << ") freq(" << cc_freq << ")";
                 } else if ((osw1.addr & 0xFC00) == 0x6000) {
                     // System ID + adjacent/alternate control channel broadcast
                     int cc_rx_chan = osw1.addr & 0x3ff;
@@ -524,13 +525,13 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
                     } else if (osw1.addr == 0x2c65) {  // Denied radio ID
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET DENIED RADIO ID src(" << std::dec << src_rid << ")";
-                    } else if (osw1.addr == 0x2c6a) {  // Denied talkgroup ID
+                    } else if (osw1.addr == 0x2c66) {  // Denied talkgroup ID
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET DENIED TALKGROUP ID src(" << std::dec << src_rid << ")";
-                    } else if (osw1.addr == 0x2c66) {  // Group busy (call is just starting)
+                    } else if (osw1.addr == 0x2c90) {  // Group busy (call is just starting)
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET DENIED GROUP BUSY CALL STARTING src(" << std::dec << src_rid << ")";
-                    } else if (osw1.addr == 0x2c90) {  // Private call target busy
+                    } else if (osw1.addr == 0x2c96) {  // Private call target busy
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET DENIED PRIVATE CALL TARGET BUSY src(" << std::dec << src_rid << ")";
                     } else if (osw1.addr == 0x8301) {  // Failsoft assign
@@ -545,10 +546,10 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
                     } else if (osw1.addr == 0x8305) {  // Failsoft canceled
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET FAILSOFT CANCELED src(" << std::dec << src_rid << ")";
-                    } else if (osw1.addr == 0x8306) {  // Radio inhibited
+                    } else if (osw1.addr == 0x8307) {  // Radio inhibited
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET RADIO INHIBITED src(" << std::dec << src_rid << ")";
-                    } else if (osw1.addr == 0x8307) {  // Radio inhibited
+                    } else if (osw1.addr == 0x8308) {  // Radio uninhibited
                         long src_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET RADIO UNINHIBITED src(" << std::dec << src_rid << ")";
                     } else if (osw1.addr == 0x8312) {  // Selector unlock
@@ -560,10 +561,10 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
                     } else if (osw1.addr == 0x8315) {  // Failsoft cancel
                         long tgt_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET FAILSOFT CANCEL tgt(" << std::dec << tgt_rid << ")";
-                    } else if (osw1.addr == 0x8316) {  // Radio inhibited
+                    } else if (osw1.addr == 0x8317) {  // Radio inhibit
                         long tgt_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET RADIO INHIBITED tgt(" << std::dec << tgt_rid << ")";
-                    } else if (osw1.addr == 0x8317) {  // Radio uninhibited
+                    } else if (osw1.addr == 0x8318) {  // Radio uninhibit
                         long tgt_rid = osw2.addr;
                         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET RADIO UNINHIBITED tgt(" << std::dec << tgt_rid << ")";
                     } else if ((osw1.addr & 0xfc00) == 0x2c00) { // Denial
@@ -764,7 +765,7 @@ std::vector<TrunkMessage> SmartnetParser::process_osws(time_t curr_time) {
             osw_q.push_front(osw1);
             if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] UKNOWN OSW AFTER BAD OSW";
         }
-    } else if (osw2.cmd == 0x324 && osw2.grp) {
+    } else if (osw2.cmd == 0x324 && !osw2.grp) {
         // One-OSW interconnect reject
         long src_rid = osw2.addr;
         if (this->debug_level >= 11) BOOST_LOG_TRIVIAL(info) << "[" << msgq_id << "] SMARTNET INTERCONNECT REJECT src(" << std::dec << src_rid << ")";
@@ -1019,7 +1020,7 @@ double SmartnetParser::get_freq(int chan, bool is_tx) {
          double high_cmd = bp_base_offset + (bp_high - bp_base) / bp_spacing;
 
          if (!is_tx) {
-             if (chan >= bp_base_offset && chan < high_cmd) {
+             if (chan >= bp_base_offset && chan < high_cmd && chan < OBT_RX_CHAN_LIMIT) {
                  freq = bp_base + (bp_spacing * (chan - bp_base_offset));
              }
          } else {
@@ -1054,7 +1055,7 @@ bool SmartnetParser::is_chan(int chan, bool is_tx) {
         int bp_tx_base_offset = bp_base_offset - 380; // Default assumption
 
         if (is_tx && chan >= bp_tx_base_offset && chan < bp_base_offset) return true;
-        else if (!is_tx && chan >= bp_base_offset && chan < high_cmd) return true;
+        else if (!is_tx && chan >= bp_base_offset && chan < high_cmd && chan < OBT_RX_CHAN_LIMIT) return true;
     }
     return false;
 }

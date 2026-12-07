@@ -137,8 +137,10 @@ std::vector<TrunkMessage> DmrParser::parse_message(gr::message::sptr msg, System
       break;
     case M_DMR_SLOT_ELC:
       // Embedded LC during a voice transmission — same layout as VLC, mostly
-      // useful for refreshing src on long calls.
-      if (nbytes >= 9) {
+      // useful for refreshing src on long calls. The embedded LC also carries
+      // talker alias and GPS blocks (FLCO 4-8), which have no addresses in them,
+      // so only the group (0) and unit-to-unit (3) voice LCs are passed on.
+      if (nbytes >= 9 && ((bytes[0] & 0x3F) == 0x00 || (bytes[0] & 0x3F) == 0x03)) {
         return decode_vlc(bytes, slot, system, /*terminator=*/false);
       }
       break;

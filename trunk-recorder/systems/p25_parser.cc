@@ -259,8 +259,8 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     message.meta = os.str();
     BOOST_LOG_TRIVIAL(debug) << os.str();
   } else if (opcode == 0x028) { // grp_aff_rsp
-    unsigned long mfrid = bitset_shift_mask(mbt_data, 56, 0xff);
-    unsigned long wacn = (bitset_shift_left_mask(header, 4, 0xffff0) + bitset_shift_mask(mbt_data, 188, 0xf));
+    unsigned long mfrid = bitset_shift_mask(header, 72, 0xff); // header octet 2
+    unsigned long wacn = (bitset_shift_mask(header, 16, 0xffff) << 4) + bitset_shift_mask(mbt_data, 188, 0xf); // header octets 8-9 carry the upper 16 bits
     unsigned long syid = bitset_shift_mask(mbt_data, 176, 0xfff);
     unsigned long gid = bitset_shift_mask(mbt_data, 160, 0xffff);
     unsigned long ada = bitset_shift_mask(mbt_data, 144, 0xffff);
@@ -606,12 +606,15 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     unsigned long ta = bitset_shift_mask(tsbk, 16, 0xffffff);
     unsigned long ga = bitset_shift_mask(tsbk, 40, 0xffff);
     unsigned long aga = bitset_shift_mask(tsbk, 56, 0xffff);
+    unsigned long gav = bitset_shift_mask(tsbk, 72, 0x03); // Group Affiliation Value: 0 accept, 1 fail, 2 deny, 3 refused
 
-    message.message_type = AFFILIATION;
-    message.source = ta;
-    message.talkgroup = ga;
+    if (gav == 0) { // only an accepted affiliation is an affiliation
+      message.message_type = AFFILIATION;
+      message.source = ta;
+      message.talkgroup = ga;
+    }
 
-    BOOST_LOG_TRIVIAL(debug) << "tsbk2f\tUnit Group Affiliation\tSource ID: " << std::setw(7) << ta << "\tGroup Address: " << std::dec << ga << "\tAnouncement Goup: " << aga;
+    BOOST_LOG_TRIVIAL(debug) << "tsbk28\tUnit Group Affiliation\tSource ID: " << std::setw(7) << ta << "\tGroup Address: " << std::dec << ga << "\tAnouncement Goup: " << aga << "\tValue: " << gav;
   } else if (opcode == 0x29) { // Secondary Control Channel Broadcast - Explicit
     unsigned long rfid = bitset_shift_mask(tsbk, 72, 0xff);
     unsigned long stid = bitset_shift_mask(tsbk, 64, 0xff);
@@ -641,9 +644,11 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     unsigned long rv = bitset_shift_mask(tsbk, 72, 0x03);
     unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
 
-    message.message_type = LOCATION;
-    message.talkgroup = ga;
-    message.source = sa;
+    if (rv == 0) { // Registration Value: 0 accept, 1 fail, 2 deny, 3 refused
+      message.message_type = LOCATION;
+      message.talkgroup = ga;
+      message.source = sa;
+    }
 
     BOOST_LOG_TRIVIAL(debug) << "tsbk2b\tLocation Registration Response\tga " << std::dec << ga << "\tsa " << sa << "\tValue: " << rv;
   } else if (opcode == 0x2c) { // Unit Registration Response
@@ -651,11 +656,16 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     // unsigned long opts  = bitset_shift_mask(tsbk,72,0xff);
     unsigned long sa = bitset_shift_mask(tsbk, 16, 0xffffff);
     unsigned long si = bitset_shift_mask(tsbk, 40, 0xffffff);
+    unsigned long rv = bitset_shift_mask(tsbk, 76, 0x03); // Registration Value: 0 accept, 1 fail, 2 deny, 3 refused
 
-    message.message_type = REGISTRATION;
-    message.source = si;
+    if (rv == 0) {
+      // Source Address is the working unit ID the unit will use in grants on this system;
+      // Source ID is its home unit ID. They only differ for a roaming unit.
+      message.message_type = REGISTRATION;
+      message.source = sa;
+    }
 
-    BOOST_LOG_TRIVIAL(debug) << "tsbk2c\tUnit Registration COMMAND\tsa " << std::setw(7) << sa << " Source ID: " << si;
+    BOOST_LOG_TRIVIAL(debug) << "tsbk2c\tUnit Registration Response\tsa " << std::setw(7) << sa << " Source ID: " << si << "\tValue: " << rv;
   } else if (opcode == 0x2d) { //
     BOOST_LOG_TRIVIAL(debug) << "tsbk2d AUTHENTICATION COMMAND";
   } else if (opcode == 0x2e) { //
@@ -804,9 +814,9 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     BOOST_LOG_TRIVIAL(debug) << "tsbk3c\tAdjacent Status\t rfid " << std::dec << rfid << " stid " << stid << " ch1 " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ";
 
     if (f1) {
-      it = freq_tables[stid].find((ch1 >> 12) & 0xf);
+      it = freq_tables[sys_num].find((ch1 >> 12) & 0xf);
 
-      if (it != freq_tables[stid].end()) {
+      if (it != freq_tables[sys_num].end()) {
         Freq_Table temp_table = it->second;
 
         //			self.adjacent[f1] = 'rfid: %d stid:%d uplink:%f
