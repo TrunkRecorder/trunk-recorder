@@ -156,6 +156,14 @@ else()
   message(STATUS "Gnuradio-IIO or a dependency Not Found! Skipping IIO support")
 endif()
 
+pkg_check_modules(LIBUSB libusb-1.0)
+if (LIBUSB_FOUND)
+  message(STATUS "libusb Found! Stalled RTL-SDR sources will be USB reset before giving up")
+  add_compile_definitions(HAVE_LIBUSB=1)
+else()
+  message(STATUS "libusb Not Found! Stalled RTL-SDR sources will not be USB reset")
+endif()
+
 find_package(OpenSSL REQUIRED)
 find_package(CURL REQUIRED)
 if (STREAMER)
@@ -267,6 +275,7 @@ list(APPEND trunk_recorder_sources
   trunk-recorder/call_impl.cc
   trunk-recorder/formatter.cc
   trunk-recorder/source.cc
+  trunk-recorder/usb_reset.cc
   trunk-recorder/call_conventional.cc
   trunk-recorder/systems/p25_trunking.cc
   trunk-recorder/systems/p25_parser.cc
@@ -342,6 +351,11 @@ add_library(trunk_recorder_library
 STATIC
   ${trunk_recorder_sources}
 )
+
+if (LIBUSB_FOUND)
+  target_include_directories(trunk_recorder_library PRIVATE ${LIBUSB_INCLUDE_DIRS})
+  target_link_libraries(trunk_recorder_library ${LIBUSB_LINK_LIBRARIES})
+endif()
 
 include(GNUInstallDirs)
 
