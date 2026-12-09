@@ -991,6 +991,14 @@ int monitor_messages(Config &config, gr::top_block_sptr &tb, std::vector<Source 
         Source *source = *src_it;
         if (!source->got_samples()) {
           BOOST_LOG_TRIVIAL(error) << "Source " << source->get_num() << " has stopped receiving samples - Terminating trunk recorder";
+          // A wedged RTL-SDR stays wedged when it is opened again; reset now, it works when
+          // Trunk Recorder is restarted.
+          std::string message;
+          if (source->usb_reset(message)) {
+            BOOST_LOG_TRIVIAL(info) << "Source " << source->get_num() << ": " << message << ", so it can be opened again when Trunk Recorder restarts";
+          } else {
+            BOOST_LOG_TRIVIAL(info) << "Source " << source->get_num() << " was not reset: " << message;
+          }
           exit_code = EXIT_FAILURE;
           exit_flag = 1;
           break;
