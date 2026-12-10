@@ -53,7 +53,7 @@ If there is not enough gain, the signal will not be strong enough to decode, and
 
 Generally, you can mess around with the gain slider in GQRX until the signal looks well defined and there isn't too much noise. If it is impossible to get a well-defined signal, it could be a sign that you have one or more issues: a better antenna that is tuned to the needed frequency range, moving the antenna to a new location, or using a different SDR device. There could also be some strong interference nearby, which can introduce a lot of background noise making it tough to distinguish the signal. Various computer hardware, poorly grounded hardware, and cheaply made USB hubs can be notorious for producing RF noise across the entire spectrum.
 
-Once you find the correct gain settings, use them for this source in the `config.json` file.
+Once you find the correct gain settings, use them for this source in the `config.json` file. If recordings still come out empty or broken up, see [Troubleshooting Decode Quality](./TROUBLESHOOTING.md).
 
 ### Center Frequency
 When you set the center frequency for a source, **you are picking the frequency that will be in the _middle_ of the block of spectrum that you are recording**. Half of the bandwidth for the device will be above that frequency and the other half below.
