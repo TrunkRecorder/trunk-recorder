@@ -88,7 +88,7 @@ By default, Trunk Recorder just dumps a lot of recorded files into a directory. 
 
 ### Troubleshooting
 
-If you are having trouble, check out the [FAQ](docs/FAQ.md) and/or ask a question on the [Discord Server](https://discord.gg/btJAhESnks) 
+If you are having trouble, check out the [FAQ](docs/FAQ.md), [Troubleshooting Decode Quality](docs/TROUBLESHOOTING.md) and/or ask a question on the [Discord Server](https://discord.gg/btJAhESnks)
 
 
 ## How Trunking Works
