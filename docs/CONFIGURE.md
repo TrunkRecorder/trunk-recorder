@@ -272,6 +272,7 @@ During the status display, each source will report the running average as well a
 | bandplanSpacing          |          |                            | number                                                                                                                 | *SmartNet, 400_custom only* The channel spacing, specified in Hz. Typically this is *25000*. |
 | bandplanOffset           |          |                            | number                                                                                                                 | *SmartNet, 400_custom only* The offset used to calculate frequencies. |
 | customFrequencyTableFile |          |                            | string                                                                                                                 | *P25 only* The filename for a CSV file that provides information about the P25 custom frequency tables. The format for the file is described below. |
+| knownSitesFile           |          |                            | string                                                                                                                 | *P25 only* The filename of a CSV file that gives names to neighbor sites. The format for the file is described below. |
 | decodeMDC                |          | false                      | **true** / **false**                                                                                                   | *Conventional systems only* enable the MDC-1200 signaling decoder. |
 | decodeFSync              |          | false                      | **true** / **false**                                                                                                   | *Conventional systems only* enable the Fleet Sync signaling decoder. |
 | decodeStar               |          | false                      | **true** / **false**                                                                                                   | *Conventional systems only* enable the Star signaling decoder. |
@@ -918,3 +919,22 @@ A **Header Row** is required for the file and the headers must match the column 
 | 2       | FDMA | 762.00625 | 6.25    | +30    |
 | 3       | TDMA | 851.01250 | 12.5    | -45    |
 | 4       | TDMA | 762.00625 | 12.5    | +30    |
+
+## knownSitesFile
+
+P25 control channels broadcast the sites next to them (adjacent status). Trunk Recorder keeps track of these neighbor sites and lists them under the control channel decode rate in the periodic status output, with each neighbor's control channel frequency (in the `frequencyFormat` set in the global config; `mhz` below):
+
+```
+[p25sys]	851.012500 MHz	39 msg/sec
+[p25sys]	Neighbor Site: 001-002	CC: 851.262500 MHz	North Tower
+[p25sys]	Neighbor Site: 001-007	CC: 852.137500 MHz	Unknown Site
+```
+
+A neighbor on another system (for example a different system ID on the same WACN) has its system ID added in hex. A site not heard for 15 minutes is dropped from the list.
+
+`knownSitesFile` is optional. It names the sites: the first 3 columns are the RFSS, the site ID (both decimal) and the name, and any further columns are ignored. A header row is allowed, a name with a comma goes in double quotes, and lines starting with `#` are skipped. Sites that aren't in the file are still listed, as `Unknown Site`, highlighted in yellow when console colors are on.
+
+| RFSS | SITEID | NAME        |
+|------|--------|-------------|
+| 1    | 2      | North Tower |
+| 1    | 3      | Downtown    |

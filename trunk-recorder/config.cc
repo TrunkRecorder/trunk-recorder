@@ -331,6 +331,14 @@ bool load_config(string config_file, Config &config, gr::top_block_sptr &tb, std
             BOOST_LOG_TRIVIAL(info) << "Custom Frequency Table File: " << custom_freq_table_file;
           }
 
+          if (system->get_system_type() == "p25") {
+            std::string known_sites_file = element.value("knownSitesFile", "");
+            if (!known_sites_file.empty()) {
+              BOOST_LOG_TRIVIAL(info) << "Known Sites File: " << known_sites_file;
+              system->set_known_sites_file(known_sites_file);
+            }
+          }
+
           // DMR trunked systems map grants to voice frequencies via either
           // an explicit `lcnTable` ({ "<lcn>": <hz>, ... }) or a `channels`
           // candidate list (auto-mapped on first sighting of each LCN).
