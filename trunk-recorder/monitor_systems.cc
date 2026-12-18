@@ -226,6 +226,12 @@ void print_status(std::vector<Source *> &sources, std::vector<System *> &systems
 
     if ((sys->get_system_type() != "conventional") && (sys->get_system_type() != "conventionalP25") && (sys->get_system_type() != "conventionalDMR") && (sys->get_system_type() != "conventionalSIGMF")) {
       BOOST_LOG_TRIVIAL(info) << "[" << sys->get_short_name() << "]\t" << format_freq(sys->get_current_control_channel()) << "\t" << sys->get_decode_rate() << " msg/sec";
+
+      if (sys->get_system_type() == "p25") {
+        for (const std::string &line : sys->get_neighbor_site_lines()) {
+          BOOST_LOG_TRIVIAL(info) << line;
+        }
+      }
       
       // SmartNet's offset comes from the decoded FSK levels, so only trust it
       // while the control channel is actually decoding.
@@ -682,6 +688,12 @@ void handle_message(std::vector<TrunkMessage> messages, System *sys, Config &con
 
     case CALL_ALERT:
       unit_call_alert(sys, message.source, message.talkgroup);
+      break;
+
+    case ADJACENT_SITE:
+      if (sys->get_system_type() == "p25") {
+        sys->update_neighbor_site(message);
+      }
       break;
 
     case INVALID_CC_MESSAGE:

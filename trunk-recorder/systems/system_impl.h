@@ -13,6 +13,8 @@
 #include "smartnet_impl.h"
 #include "system.h"
 #include <map>
+#include <tuple>
+#include <vector>
 
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -135,6 +137,19 @@ public:
   std::string dmr_variant;
 
   std::map<unsigned long, std::map<unsigned long, std::time_t>> talkgroup_patches;
+
+  // P25 neighbor sites heard in adjacent status broadcasts, keyed by (system ID, RFSS, site ID)
+  struct Neighbor_Site {
+    unsigned long sys_id;
+    int rfss;
+    int site_id;
+    double freq;
+    std::time_t last_seen;
+  };
+  std::map<std::tuple<unsigned long, int, int>, Neighbor_Site> neighbor_sites;
+  // Site names from knownSitesFile, keyed by (RFSS, site ID)
+  std::map<std::pair<int, int>, std::string> known_sites;
+  std::string known_sites_file;
 
   std::string get_short_name() override;
   void set_short_name(std::string short_name) override;
@@ -263,6 +278,9 @@ public:
   void set_custom_freq_table_file(std::string custom_freq_table_file) override;
   std::string get_custom_freq_table_file() override;
   bool has_custom_freq_table_file() override;
+  void set_known_sites_file(std::string known_sites_file) override;
+  void update_neighbor_site(TrunkMessage message) override;
+  std::vector<std::string> get_neighbor_site_lines() override;
   int control_channel_count() override;
   int get_message_count() override;
   void set_message_count(int count) override;
