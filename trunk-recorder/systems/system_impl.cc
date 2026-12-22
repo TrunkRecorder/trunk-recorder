@@ -616,6 +616,15 @@ void System_impl::set_message_count(int count) {
 
 void System_impl::set_decode_rate(int rate) {
   decode_rate = rate;
+  decode_rate_channel = tuned_control_channel;
+}
+
+double System_impl::get_decode_rate_frequency() const {
+  return control_channels[decode_rate_channel];
+}
+
+void System_impl::mark_control_channel_tuned() {
+  tuned_control_channel = current_control_channel;
 }
 
 int System_impl::get_decode_rate() {
