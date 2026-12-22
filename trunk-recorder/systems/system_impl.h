@@ -147,9 +147,6 @@ public:
     std::time_t last_seen;
   };
   std::map<std::tuple<unsigned long, int, int>, Neighbor_Site> neighbor_sites;
-  // Site names from knownSitesFile, keyed by (RFSS, site ID)
-  std::map<std::pair<int, int>, std::string> known_sites;
-  std::string known_sites_file;
 
   std::string get_short_name() override;
   void set_short_name(std::string short_name) override;
@@ -278,7 +275,6 @@ public:
   void set_custom_freq_table_file(std::string custom_freq_table_file) override;
   std::string get_custom_freq_table_file() override;
   bool has_custom_freq_table_file() override;
-  void set_known_sites_file(std::string known_sites_file) override;
   void update_neighbor_site(TrunkMessage message) override;
   std::vector<std::string> get_neighbor_site_lines() override;
   int control_channel_count() override;
