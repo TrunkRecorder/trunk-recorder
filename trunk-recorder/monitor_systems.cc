@@ -225,7 +225,7 @@ void print_status(std::vector<Source *> &sources, std::vector<System *> &systems
     System_impl *sys = (System_impl *)*it;
 
     if ((sys->get_system_type() != "conventional") && (sys->get_system_type() != "conventionalP25") && (sys->get_system_type() != "conventionalDMR") && (sys->get_system_type() != "conventionalSIGMF")) {
-      BOOST_LOG_TRIVIAL(info) << "[" << sys->get_short_name() << "]\t" << format_freq(sys->get_current_control_channel()) << "\t" << sys->get_decode_rate() << " msg/sec";
+      BOOST_LOG_TRIVIAL(info) << "[" << sys->get_short_name() << "]\t" << format_freq(sys->get_decode_rate_frequency()) << "\t" << sys->get_decode_rate() << " msg/sec";
       
       // SmartNet's offset comes from the decoded FSK levels, so only trust it
       // while the control channel is actually decoding.
@@ -782,6 +782,8 @@ void retune_system(System *sys, gr::top_block_sptr &tb, std::vector<Source *> &s
   if (!source_found) {
     BOOST_LOG_TRIVIAL(error) << "\t - Unable to retune System control channel, freq not covered by any source.";
   } else {
+    // The scan index advances even when no source covers the next channel.
+    system->mark_control_channel_tuned();
     if ((system->get_source()->get_autotune_source()) && ((system->get_system_type() == "p25") || (system->get_system_type() == "smartnet"))) {
       // If control channel source has autotune enabled, perform adjustments after retune completes
       // Don't store measurements since the control channel recorder just started
@@ -825,9 +827,9 @@ void check_message_count(float timeDiff, Config &config, gr::top_block_sptr &tb,
       }
 
       if (msgs_decoded_per_second < config.control_message_warn_rate) {
-        BOOST_LOG_TRIVIAL(error) << "[" << sys->get_short_name() << "]\tfreq: " << format_freq(sys->get_current_control_channel()) << "\tControl Channel Message Decode Rate: " << msgs_decoded_per_second << "/sec, count:  " << sys->message_count;
+        BOOST_LOG_TRIVIAL(error) << "[" << sys->get_short_name() << "]\tfreq: " << format_freq(sys->get_decode_rate_frequency()) << "\tControl Channel Message Decode Rate: " << msgs_decoded_per_second << "/sec, count:  " << sys->message_count;
       } else if (config.control_message_warn_rate == -1) {
-        BOOST_LOG_TRIVIAL(info) << "[" << sys->get_short_name() << "]\tfreq: " << format_freq(sys->get_current_control_channel()) << "\tControl Channel Message Decode Rate: " << msgs_decoded_per_second << "/sec, count:  " << sys->message_count;
+        BOOST_LOG_TRIVIAL(info) << "[" << sys->get_short_name() << "]\tfreq: " << format_freq(sys->get_decode_rate_frequency()) << "\tControl Channel Message Decode Rate: " << msgs_decoded_per_second << "/sec, count:  " << sys->message_count;
       }
     }
     sys->message_count = 0;

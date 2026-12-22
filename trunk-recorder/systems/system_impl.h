@@ -267,6 +267,8 @@ public:
   int get_message_count() override;
   void set_message_count(int count) override;
   int get_decode_rate() override;
+  double get_decode_rate_frequency() const;
+  void mark_control_channel_tuned();
   void set_decode_rate(int rate) override;
   void add_control_channel(double channel) override;
   double get_next_control_channel() override;
@@ -358,5 +360,8 @@ private:
   bool d_fsync_enabled;
   bool d_star_enabled;
   bool d_tps_enabled;
+  // Setup starts on channel zero. Only successful retunes change the tuned channel.
+  unsigned int tuned_control_channel = 0;
+  unsigned int decode_rate_channel = 0;
 };
 #endif
