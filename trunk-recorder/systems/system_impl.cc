@@ -1,5 +1,9 @@
 #include "system_impl.h"
 #include "system.h"
+#include "../formatter.h"
+#include <ctime>
+#include <iomanip>
+#include <sstream>
 
 System *System::make(int sys_num) {
   return (System *)new System_impl(sys_num);
@@ -508,6 +512,51 @@ bool System_impl::has_custom_freq_table_file() {
   } else {
     return false;
   }
+}
+
+void System_impl::update_neighbor_site(TrunkMessage message) {
+  unsigned long neighbor_sys_id = message.neighbor_sys_id ? message.neighbor_sys_id : get_sys_id();
+  int rfss = static_cast<int>(message.neighbor_rfss);
+  int site_id = static_cast<int>(message.neighbor_site_id);
+  auto key = std::make_tuple(neighbor_sys_id, rfss, site_id);
+
+  Neighbor_Site &site = neighbor_sites[key];
+  site.sys_id = neighbor_sys_id;
+  site.rfss = rfss;
+  site.site_id = site_id;
+  if (message.freq) { // keep the last known frequency if the band plan isn't known yet
+    site.freq = message.freq;
+  }
+  site.last_seen = time(NULL);
+}
+
+// One line per neighbor heard in the last 15 minutes, for the periodic status output.
+std::vector<std::string> System_impl::get_neighbor_site_lines() {
+  const std::time_t max_age = 15 * 60;
+  std::time_t now = time(NULL);
+  std::vector<std::string> lines;
+
+  for (auto it = neighbor_sites.begin(); it != neighbor_sites.end();) {
+    if (now - it->second.last_seen > max_age) {
+      it = neighbor_sites.erase(it);
+      continue;
+    }
+    const Neighbor_Site &site = it->second;
+    std::ostringstream os;
+    os << "[" << short_name << "]	Neighbor Site: " << std::setfill('0') << std::setw(3) << site.rfss << "-" << std::setw(3) << site.site_id << std::setfill(' ');
+    if (site.sys_id != get_sys_id()) {
+      os << " (SysID " << std::hex << std::uppercase << site.sys_id << std::dec << std::nouppercase << ")";
+    }
+    os << "	CC: ";
+    if (site.freq) {
+      os << format_freq(site.freq);
+    } else {
+      os << "unknown";
+    }
+    lines.push_back(os.str());
+    ++it;
+  }
+  return lines;
 }
 
 Source *System_impl::get_source() {
