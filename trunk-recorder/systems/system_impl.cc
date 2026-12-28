@@ -2,7 +2,7 @@
 #include "system.h"
 #include "../formatter.h"
 #include <ctime>
-#include <fstream>
+#include <iomanip>
 #include <sstream>
 
 System *System::make(int sys_num) {
@@ -514,88 +514,6 @@ bool System_impl::has_custom_freq_table_file() {
   }
 }
 
-static std::string trim_csv_field(std::string field) {
-  const char *ws = " \t\r\n";
-  field.erase(0, field.find_first_not_of(ws));
-  field.erase(field.find_last_not_of(ws) + 1);
-  return field;
-}
-
-// Splits one CSV line; a field in double quotes may hold commas, and "" inside it is a quote.
-static std::vector<std::string> split_csv_line(const std::string &line) {
-  std::vector<std::string> fields;
-  std::string field;
-  bool quoted = false;
-  for (size_t i = 0; i < line.size(); i++) {
-    char c = line[i];
-    if (quoted) {
-      if (c == '"' && i + 1 < line.size() && line[i + 1] == '"') {
-        field += '"';
-        i++;
-      } else if (c == '"') {
-        quoted = false;
-      } else {
-        field += c;
-      }
-    } else if (c == '"') {
-      quoted = true;
-    } else if (c == ',') {
-      fields.push_back(trim_csv_field(field));
-      field.clear();
-    } else {
-      field += c;
-    }
-  }
-  fields.push_back(trim_csv_field(field));
-  return fields;
-}
-
-// knownSitesFile: a CSV whose first three columns are RFSS, SITEID (decimal) and NAME; any further
-// columns are ignored. A header row, blank lines and lines starting with # are skipped.
-void System_impl::set_known_sites_file(std::string known_sites_file) {
-  this->known_sites_file = known_sites_file;
-  known_sites.clear();
-
-  std::ifstream in(known_sites_file);
-  if (!in.is_open()) {
-    BOOST_LOG_TRIVIAL(error) << "[" << short_name << "]\tUnable to open Known Sites File: " << known_sites_file;
-    return;
-  }
-
-  std::string line;
-  int line_num = 0;
-  while (std::getline(in, line)) {
-    line_num++;
-    std::string trimmed = trim_csv_field(line);
-    if (trimmed.empty() || trimmed[0] == '#') {
-      continue;
-    }
-
-    std::vector<std::string> fields = split_csv_line(line);
-    if (fields.size() < 3) {
-      BOOST_LOG_TRIVIAL(error) << "[" << short_name << "]\tKnown Sites File line " << line_num << " needs RFSS,SITEID,NAME: " << trimmed;
-      continue;
-    }
-
-    try {
-      size_t rfss_end = 0, site_end = 0;
-      int rfss = std::stoi(fields[0], &rfss_end);
-      int site_id = std::stoi(fields[1], &site_end);
-      if (rfss_end != fields[0].size() || site_end != fields[1].size()) {
-        throw std::invalid_argument("not a number");
-      }
-      known_sites[std::make_pair(rfss, site_id)] = fields[2];
-    } catch (const std::exception &) {
-      if (line_num == 1) {
-        continue; // header row
-      }
-      BOOST_LOG_TRIVIAL(error) << "[" << short_name << "]\tKnown Sites File line " << line_num << " has a non-numeric RFSS or SITEID: " << trimmed;
-    }
-  }
-
-  BOOST_LOG_TRIVIAL(info) << "[" << short_name << "]\tLoaded " << known_sites.size() << " known sites from " << known_sites_file;
-}
-
 void System_impl::update_neighbor_site(TrunkMessage message) {
   unsigned long neighbor_sys_id = message.neighbor_sys_id ? message.neighbor_sys_id : get_sys_id();
   int rfss = static_cast<int>(message.neighbor_rfss);
@@ -612,9 +530,7 @@ void System_impl::update_neighbor_site(TrunkMessage message) {
   site.last_seen = time(NULL);
 }
 
-// One line per neighbor heard in the last 15 minutes, for the periodic status output. Sites not
-// in knownSitesFile (or all of them, with no file) are marked in yellow; colors are stripped by the
-// log sinks when logColor turns them off.
+// One line per neighbor heard in the last 15 minutes, for the periodic status output.
 std::vector<std::string> System_impl::get_neighbor_site_lines() {
   const std::time_t max_age = 15 * 60;
   std::time_t now = time(NULL);
@@ -636,12 +552,6 @@ std::vector<std::string> System_impl::get_neighbor_site_lines() {
       os << format_freq(site.freq);
     } else {
       os << "unknown";
-    }
-    auto known = known_sites.find(std::make_pair(site.rfss, site.site_id));
-    if (known != known_sites.end()) {
-      os << "	" << known->second;
-    } else {
-      os << "	" << Color::YEL << "Unknown Site" << Color::RST;
     }
     lines.push_back(os.str());
     ++it;

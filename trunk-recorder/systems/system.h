@@ -174,7 +174,6 @@ public:
   virtual void set_custom_freq_table_file(std::string custom_freq_table_file) = 0;
   virtual std::string get_custom_freq_table_file() = 0;
   virtual bool has_custom_freq_table_file() = 0;
-  virtual void set_known_sites_file(std::string known_sites_file) = 0;
   virtual void update_neighbor_site(TrunkMessage message) = 0;
   virtual std::vector<std::string> get_neighbor_site_lines() = 0;
   virtual int control_channel_count() = 0;
