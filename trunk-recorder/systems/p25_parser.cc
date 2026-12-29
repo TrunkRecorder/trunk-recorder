@@ -5,6 +5,10 @@ using namespace csv;
 
 P25Parser::P25Parser() {}
 
+void P25Parser::set_metadata_enabled(bool enabled) {
+  metadata_enabled = enabled;
+}
+
 
 void P25Parser::load_freq_table(std::string custom_freq_table_file, int sys_num) {
 
@@ -214,8 +218,6 @@ void P25Parser::set_service_options(TrunkMessage &message, unsigned long opts) {
 std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost::dynamic_bitset<> &header, boost::dynamic_bitset<> &mbt_data, unsigned long sa, unsigned long nac, int sys_num) {
   std::vector<TrunkMessage> messages;
   TrunkMessage message = new_message(opcode, nac, sys_num);
-  std::ostringstream os;
-
   // Alternate MBT header: octet 2 is the MFID, octets 3-5 the source address (sa) and, in the voice
   // channel grants, octet 8 is the Service Options.
   unsigned long mfid = bitset_shift_mask(header, 72, 0xff);
@@ -234,9 +236,12 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
       set_service_options(message, opts);
       set_channel(message, ch1, sys_num);
 
-      os << "mbt02\tmfid90_grg_cn_grant_exp\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(channel_id_to_frequency(ch2, sys_num)) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
-      message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
+      if (metadata_enabled) {
+        std::ostringstream os;
+        os << "mbt02\tmfid90_grg_cn_grant_exp\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(channel_id_to_frequency(ch2, sys_num)) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
+        message.meta = os.str();
+        BOOST_LOG_TRIVIAL(debug) << message.meta;
+      }
     } else {
       BOOST_LOG_TRIVIAL(debug) << "mbt mfid90 other: " << opcode;
       return messages;
@@ -255,9 +260,12 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     set_service_options(message, opts);
     set_channel(message, ch1, sys_num);
 
-    os << "mbt00\tChan Grant\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(channel_id_to_frequency(ch2, sys_num)) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "mbt00\tChan Grant\tChannel 1 ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tChannel 2 ID: " << channel_to_string(ch2, sys_num) << "\tFreq: " << format_freq(channel_id_to_frequency(ch2, sys_num)) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch1, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch1, sys_num);
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x028) { // grp_aff_rsp
     unsigned long mfrid = bitset_shift_mask(header, 72, 0xff); // header octet 2
     unsigned long wacn = (bitset_shift_mask(header, 16, 0xffff) << 4) + bitset_shift_mask(mbt_data, 188, 0xf); // header octets 8-9 carry the upper 16 bits
@@ -268,9 +276,12 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     unsigned long lg = bitset_shift_mask(mbt_data, 127, 0x1);
     unsigned long gav = bitset_shift_mask(mbt_data, 120, 0x3);
 
+    if (metadata_enabled) {
+      std::ostringstream os;
       os << "mbt28\tmbt(0x28) grp_aff_rsp:\tMFRID: " << mfrid <<  "\tWACN: " <<  wacn << "\tSYID: " << syid << "\tLG: " << lg << "\tGAV: " << gav << "\tADA: " << ada << "\tGA: " << ga << "\tLG: " << lg << "\tGID: " << gid;
       message.meta = os.str();
-      BOOST_LOG_TRIVIAL(debug) << os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x3a) { // rfss status
     unsigned long syid = bitset_shift_mask(header, 48, 0xfff);
     unsigned long rfid = bitset_shift_mask(mbt_data, 88, 0xff);
@@ -283,9 +294,12 @@ std::vector<TrunkMessage> P25Parser::decode_mbt_data(unsigned long opcode, boost
     message.sys_id = syid;
     message.sys_rfss = rfid;
     message.sys_site_id = stid;
-    os << "mbt3a rfss status: syid: " << syid << " rfid " << rfid << " stid " << stid << " ch1 " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ")";
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "mbt3a rfss status: syid: " << syid << " rfid " << rfid << " stid " << stid << " ch1 " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ")";
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x3b) { // network status
     unsigned long wacn = bitset_shift_mask(mbt_data, 76, 0xfffff);
     unsigned long syid = bitset_shift_mask(header, 48, 0xfff);
@@ -342,14 +356,15 @@ void P25Parser::decode_grant_update_pairs(boost::dynamic_bitset<> &tsbk, const s
   unsigned long ga2 = bitset_shift_mask(tsbk, 16, 0xffff);
 
   auto set_pair = [&](unsigned long ch, unsigned long ga) {
-    std::ostringstream os;
-
     message.message_type = UPDATE;
     message.talkgroup = ga;
     set_channel(message, ch, sys_num);
-    os << label << "\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num);
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << label << "\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num);
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   };
 
   set_pair(ch1, ga1);
@@ -364,8 +379,6 @@ void P25Parser::decode_grant_update_pairs(boost::dynamic_bitset<> &tsbk, const s
 
 // Motorola (MFID $90) messages. Returns false for an opcode that isn't decoded.
 bool P25Parser::decode_tsbk_motorola(boost::dynamic_bitset<> &tsbk, unsigned long opcode, TrunkMessage &message, std::vector<TrunkMessage> &messages, int sys_num) {
-  std::ostringstream os;
-
   if ((opcode == 0x00) || (opcode == 0x01)) { // MOT_GRG_ADD_CMD and MOT_GRG_DEL_CMD: a supergroup and up to three of its talkgroups
     bool is_add = (opcode == 0x00);
     unsigned long sg = bitset_shift_mask(tsbk, 64, 0xffff);
@@ -390,23 +403,32 @@ bool P25Parser::decode_tsbk_motorola(boost::dynamic_bitset<> &tsbk, unsigned lon
     set_service_options(message, opts);
     set_channel(message, ch, sys_num);
 
-    os << "tsbk02\tMOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa;
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "tsbk02\tMOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tsg " << std::setw(7) << sg << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa;
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x03) { // MOT_GRG_CN_GRANT_UPDT, MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE. No Service Options.
     decode_grant_update_pairs(tsbk, "MOTOROLA_OSP_PATCH_GROUP_CHANNEL_GRANT_UPDATE(0x03): ", message, messages, sys_num);
   } else if (opcode == 0x05) { // MOTOROLA_OSP_TRAFFIC_CHANNEL_ID
-    os << "MOTOROLA_OSP_TRAFFIC_CHANNEL_ID(0x05):";
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "MOTOROLA_OSP_TRAFFIC_CHANNEL_ID(0x05):";
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x09) { // MOTOROLA_OSP_SYSTEM_LOADING
     unsigned long mk = bitset_shift_mask(tsbk, 76, 0xf);
     unsigned long ms = bitset_shift_mask(tsbk, 70, 0xff);
     unsigned long value = bitset_shift_mask(tsbk, 64, 0xffff);
 
-    os << "MOTOROLA_OSP_SYSTEM_LOADING(0x09): \tScan Marker: " << std::dec << mk << std::setw(4) << ms << " microslots (" << std::hex << std::setfill('0') << std::setw(4) << value << ")";
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "MOTOROLA_OSP_SYSTEM_LOADING(0x09): \tScan Marker: " << std::dec << mk << std::setw(4) << ms << " microslots (" << std::hex << std::setfill('0') << std::setw(4) << value << ")";
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else {
     BOOST_LOG_TRIVIAL(debug) << "tsbk mfid90 other " << std::hex << opcode;
     return false;
@@ -448,8 +470,6 @@ bool P25Parser::decode_tsbk_harris(boost::dynamic_bitset<> &tsbk, unsigned long 
 std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, unsigned long nac, int sys_num) {
   // self.stats['tsbks'] += 1
   std::vector<TrunkMessage> messages;
-  std::ostringstream os;
-
   // TSBK is shifted 16 prior for the missing CRC prior to this function
   unsigned long opcode = bitset_shift_mask(tsbk, 88, 0x3f); // x3f
   unsigned long mfid = bitset_shift_mask(tsbk, 80, 0xff);
@@ -487,9 +507,12 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     set_service_options(message, opts);
     set_channel(message, ch, sys_num);
 
-    os << "tsbk00\tChan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch, sys_num);
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "tsbk00\tChan Grant\tChannel ID: " << channel_to_string(ch, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga << "\tTDMA " << get_tdma_slot(ch, sys_num) << "\tsa " << sa << "\tEncrypt " << message.encrypted << "\tBandwidth: " << get_bandwidth(ch, sys_num);
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x02) { // Group Voice Channel Grant Update (GRP_V_CH_GRANT_UPDT) : TIA.102-AABC-B-2005 page 34
     // Options are not present in an UPDATE
     decode_grant_update_pairs(tsbk, "tsbk02\tGrant Update", message, messages, sys_num);
@@ -507,9 +530,12 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     message.encrypted = encrypted;
     set_channel(message, ch1, sys_num);
 
-    os << "tsbk03\tExplicit Grant Update\tTX Channel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga1 << "\tTDMA " << get_tdma_slot(ch1, sys_num);
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "tsbk03\tExplicit Grant Update\tTX Channel ID: " << channel_to_string(ch1, sys_num) << "\tFreq: " << format_freq(message.freq) << "\tga " << std::setw(7) << ga1 << "\tTDMA " << get_tdma_slot(ch1, sys_num);
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if ((opcode == 0x04) || (opcode == 0x06)) {
     // Unit to Unit Voice Service Channel Grant (UU_V_CH_GRANT, TIA-102.AABC-D 4.2.5.1) and its Grant Update
     // (UU_V_CH_GRANT_UPDT) share one layout. The abbreviated format has no Service Options; octets 2-3 are the Channel.
@@ -631,10 +657,12 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
       message.phase2_tdma = false;
       message.tdma_slot = 0;
     }
-    os << "tsbk29 secondary cc: rfid " << std::dec << rfid << " stid " << stid << " ch T " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ch R " << channel_to_string(ch2, sys_num) << "(" << channel_id_to_freq_string(ch2, sys_num) << ") ";
-
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "tsbk29 secondary cc: rfid " << std::dec << rfid << " stid " << stid << " ch T " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ch R " << channel_to_string(ch2, sys_num) << "(" << channel_id_to_freq_string(ch2, sys_num) << ") ";
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
 
   } else if (opcode == 0x2a) { // Group Affiliation Query
     BOOST_LOG_TRIVIAL(debug) << "tsbk2a Group Affiliation Query";
@@ -778,9 +806,12 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
 
       // message.sys_id = syid;
     }
-    os << "tsbk39 secondary cc: rfid " << std::dec << rfid << " stid " << stid << " ch1 " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ch2 " << channel_to_string(ch2, sys_num) << "(" << channel_id_to_freq_string(ch2, sys_num) << ") ";
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "tsbk39 secondary cc: rfid " << std::dec << rfid << " stid " << stid << " ch1 " << channel_to_string(ch1, sys_num) << "(" << channel_id_to_freq_string(ch1, sys_num) << ") ch2 " << channel_to_string(ch2, sys_num) << "(" << channel_id_to_freq_string(ch2, sys_num) << ") ";
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x3a) { // rfss status
     unsigned long syid = bitset_shift_mask(tsbk, 56, 0xfff);
     unsigned long rfid = bitset_shift_mask(tsbk, 48, 0xff);
@@ -790,9 +821,12 @@ std::vector<TrunkMessage> P25Parser::decode_tsbk(boost::dynamic_bitset<> &tsbk, 
     message.sys_id = syid;
     message.sys_rfss = rfid;
     message.sys_site_id = stid;
-    os << "tsbk3a rfss status: syid: " << syid << " rfid " << rfid << " stid " << stid << " ch1 " << channel_to_string(chan, sys_num) << "(" << channel_id_to_freq_string(chan, sys_num) << ")";
-    message.meta = os.str();
-    BOOST_LOG_TRIVIAL(debug) << os.str();
+    if (metadata_enabled) {
+      std::ostringstream os;
+      os << "tsbk3a rfss status: syid: " << syid << " rfid " << rfid << " stid " << stid << " ch1 " << channel_to_string(chan, sys_num) << "(" << channel_id_to_freq_string(chan, sys_num) << ")";
+      message.meta = os.str();
+      BOOST_LOG_TRIVIAL(debug) << message.meta;
+    }
   } else if (opcode == 0x3b) { // network status
     unsigned long wacn = bitset_shift_mask(tsbk, 52, 0xfffff);
     unsigned long syid = bitset_shift_mask(tsbk, 40, 0xfff);

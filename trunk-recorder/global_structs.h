@@ -56,6 +56,7 @@ struct Config {
   bool archive_files_on_failure;
   int frequency_format;
   std::string filename_format;
+  bool p25_control_message_metadata = true;
 };
 
 struct Audio_Postprocess_Config {

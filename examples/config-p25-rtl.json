@@ -26,6 +26,7 @@
         "driver": "osmosdr",
         "device": "rtl=42"
     }],
+    "p25ControlMessageMetadata": false,
     "systems": [{
         "control_channels": [855462500],
         "type": "p25",

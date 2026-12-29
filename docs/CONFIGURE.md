@@ -143,6 +143,7 @@ There is a list of available Plugins [here](./Plugins.md).
 | statusAsString               |          | true                                             | **true** / **false**                                         | Show status as strings instead of numeric values             |
 | statusServer                 |          |                                                  | string                                                       | The URL for a WebSocket connect. Trunk Recorder will send JSON formatted update message to this address. HTTPS is currently not supported, but will be in the future. OpenMHz does not support this currently. [JSON format of messages](./notes/STATUS-JSON.md) |
 | broadcastSignals             |          | true                                             | **true** / **false**                                         | Broadcast decoded signals to the status server.              |
+| p25ControlMessageMetadata    |          | true                                             | **true** / **false**                                         | Include diagnostic text in P25 control messages. Set to **false** to reduce string formatting and allocation work. Always enabled at `debug` or `trace` log levels. See [P25 control message metadata](#p25-control-message-metadata). |
 | logLevel                     |          | "info"                                           | **"trace"**, **"debug"**, **"info"**, **"warning"**, **"error"** or **"fatal"** | the logging level to display in the console and log file. The options are *trace*, *debug*, *info*, *warning*, *error* & *fatal*. The default is *info*. |
 | debugRecorder                |          | true                                             | **true** / **false**                                         | Will attach a debug recorder to each Source. The debug recorder will allow you to examine the channel of a call be recorded. There is a single Recorder per Source. It will monitor a recording and when it is done, it will monitor the next recording started. The information is sent over a network connection and can be viewed using the `udp-debug.grc` graph in GnuRadio Companion |
 | debugRecorderPort            |          | 1234                                             | number                                                       | The network port that the Debug Recorders will start on. For each Source an additional Debug Recorder will be added and the port used will be one higher than the last one. For example the ports for a system with 3 Sources would be: 1234, 12345, 1236. |
@@ -154,6 +155,20 @@ There is a list of available Plugins [here](./Plugins.md).
 | filenameFormat               |          |                                                  | string                                                       | A format string that controls the directory structure and filename for recorded calls. When set at the instance level it applies to all systems. See the [Filename Format](#filename-format) section below for full details. |
 | syslogFriendly               |          | false                                            | **true** / **false**                                         | Uses static filename `trunk-recorder.log` for use with syslog when `true`. |
 
+
+### P25 control message metadata
+
+Set `"p25ControlMessageMetadata": false` at the top level of the configuration
+to skip building diagnostic text for P25 control messages. This reduces work for
+both accepted and rejected traffic.
+The default, `true`, preserves existing behavior. A `logLevel` of `debug` or
+`trace` automatically enables this text for troubleshooting.
+
+With this option disabled, P25 `trunk_message` plugin events still arrive with
+their structured fields (including talkgroup, frequency, source, and encryption
+flags), but their `meta` string is empty. Keep this option enabled if a plugin
+uses that diagnostic string. Call metadata, recording eligibility, and other
+system types are unaffected.
 
 ## Source Object
 
