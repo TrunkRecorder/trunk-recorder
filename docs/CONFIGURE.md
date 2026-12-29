@@ -259,7 +259,7 @@ During the status display, each source will report the running average as well a
 | maxDev                   |          | 5000                       | number                                                                                                                 | The maximum deviation for analog channels. If you analog recordings sound good or if you have a completely digital system, then there is no need to touch this. |
 | digitalLevels            |          | 1                          | number (1-16)                                                                                                          | The amount of amplification that will be applied to the digital audio. |
 | unitTagsFile             |          |                            | string                                                                                                                 | The filename of a CSV file that provides information about the unit tags. The format for the file is described below. |
-| recordUnknown            |          | true                       | **true** / **false**                                                                                                   | Record talkgroups if they are not listed in the Talkgroups File. |
+| recordUnknown            |          | true                       | **true** / **false**                                                                                                   | Record talkgroups if they are not listed in the Talkgroups File. When false, an unknown talkgroup can still qualify through an eligible active patch member; see [Unknown talkgroups in patches](#unknown-talkgroups-in-patches). |
 | hideEncrypted            |          | false                      | **true** / **false**                                                                                                   | Hide encrypted talkgroups log entries                        |
 | hideUnknownTalkgroups    |          | false                      | **true** / **false**                                                                                                   | Hide unknown talkgroups log entries                          |
 | minDuration              |          | 0<br />(which is disabled) | number                                                                                                                 | The minimum call duration in seconds (decimals allowed), calls below this number will have recordings deleted and will not be uploaded. |
@@ -853,6 +853,22 @@ Here are the column headers and some sample data:
 |101  | 065 | D    | DCFD 01 Disp | 01 Dispatch    | Fire Dispatch  | Fire     | 1        | 1000                    |
 |2227 | 8b3 | D    | DC StcarYard | Streetcar Yard | Transportation | Services | 3        | 1001                    |
 
+
+### Unknown talkgroups in patches
+
+With `recordUnknown: false`, an unknown talkgroup (such as a temporary supergroup)
+can qualify for recording through an active patch. At least one member must be
+listed in that system's talkgroup CSV, have a priority other than `-1`, and have
+an allowed encryption mode. Modes `E`, `TE`, and `DE` qualify only when
+`monitorEncrypted: true`; partially encrypted modes such as `De` and `Te` can
+qualify. A patch containing only unknown, disabled, or excluded encrypted members
+does not override `recordUnknown: false`.
+
+A mixed patch can qualify through any eligible member. The call's own encryption
+flag still takes precedence when `monitorEncrypted: false`. This membership check
+does not copy a member's mode, tag, or priority to the unknown talkgroup.
+Setting `recordUnknown: true`
+continues to allow unknown talkgroups without requiring an eligible patch member.
 
 ## channelFile
 
