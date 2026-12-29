@@ -144,6 +144,7 @@ private:
   // channelizer::sptr prefilter;
   xlat_channelizer::sptr prefilter;
   gr::filter::iir_filter_ffd::sptr deemph;
+  gr::filter::iir_filter_ffd::sptr tone_dc_block;
   gr::filter::fir_filter_fff::sptr sym_filter;
   gr::filter::fft_filter_ccf::sptr channel_lpf;
 

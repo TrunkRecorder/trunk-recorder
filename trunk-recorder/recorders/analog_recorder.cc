@@ -146,6 +146,10 @@ analog_recorder::analog_recorder(Source *src, System *system, Recorder_Type type
   squelch_two->set_tag_propagation_policy(gr::block::TPP_DONT);
 
   if (use_tone_squelch) {
+    // Remove demodulator DC before tone detection to prevent periodic false muting.
+    // A 10 Hz high-pass preserves the CTCSS band, including the 67 Hz tone.
+    double dc_pole = std::exp(-2.0 * M_PI * 10.0 / system_channel_rate);
+    tone_dc_block = gr::filter::iir_filter_ffd::make({1.0, -1.0}, {1.0, -dc_pole}, false);
     tone_squelch = gr::analog::ctcss_squelch_ff::make(system_channel_rate, this->tone_freq, 0.01, 0, 0, false);
   }
   // k = quad_rate/(2*math.pi*max_dev) = 48k / (6.283185*5000) = 1.527
@@ -205,7 +209,8 @@ analog_recorder::analog_recorder(Source *src, System *system, Recorder_Type type
   connect(prefilter, 0, demod, 0);
   connect(demod, 0, deemph, 0);
   if (use_tone_squelch) {
-    connect(deemph, 0, tone_squelch, 0); 
+    connect(deemph, 0, tone_dc_block, 0);
+    connect(tone_dc_block, 0, tone_squelch, 0);
       connect(tone_squelch, 0, decim_audio, 0);
   } else {
     connect(deemph, 0, decim_audio, 0);
