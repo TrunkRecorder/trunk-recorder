@@ -86,6 +86,7 @@ private:
 	bool d_do_msgq;
 	int d_msgq_id;
 	bool d_do_audio_output;
+	bool d_vocoder_enabled = true;
 	bool d_soft_vocoder;
 	std::pair<bool,long> terminate_call;
 	long src_id;
@@ -141,5 +142,6 @@ private:
 
 public:
 	void set_voice_codec_callback(voice_codec_cb_t cb, void *user_data) { voice_codec_cb_ = cb; voice_codec_cb_data_ = user_data; }
+	void set_vocoder_enabled(bool enabled) { d_vocoder_enabled = enabled; }
 };
 #endif /* INCLUDED_P25P2_TDMA_H */
