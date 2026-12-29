@@ -46,6 +46,7 @@ protected:
   Recorder *d_recorder;
   Call *d_call;
   gr::op25_repeater::p25_frame_assembler::sptr op25_frame_assembler;
+  bool d_vocoder_enabled = true;
   gr::msg_queue::sptr traffic_queue;
   gr::msg_queue::sptr rx_queue;
   gr::op25_repeater::fsk4_slicer_fb::sptr slicer;
