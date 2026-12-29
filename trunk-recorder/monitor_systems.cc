@@ -14,6 +14,22 @@ volatile sig_atomic_t exit_flag = 0;
 volatile sig_atomic_t rotate_log_flag = 0;
 int exit_code = EXIT_SUCCESS;
 
+static bool has_recordable_patch_member(System *sys, long talkgroup) {
+  // A CSV entry alone must not let a disabled or excluded encrypted member
+  // enable recording of an otherwise unknown talkgroup.
+  for (auto &tgid : sys->get_talkgroup_patch(talkgroup)) {
+    Talkgroup *member = sys->find_talkgroup(tgid);
+    if (!member || member->get_priority() == -1) {
+      continue;
+    }
+    if (!sys->get_monitorEncrypted() && (member->mode == "E" || member->mode == "TE" || member->mode == "DE")) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 void exit_interupt(int sig) { // can be called asynchronously
   exit_flag = 1;              // set flag
 }
@@ -38,14 +54,10 @@ bool start_recorder(Call *call, TrunkMessage message, Config &config, System *sy
   Recorder *debug_recorder;
   Recorder *sigmf_recorder;
 
-  if (!talkgroup){
-    BOOST_FOREACH (auto &TGID, sys->get_talkgroup_patch(call->get_talkgroup())) {  //for each talkgroup in the patch
-      if (sys->find_talkgroup(TGID) != NULL){  //if the patched talkgroup is known
-        override_record_unknown = true;
-        std::string loghdr = log_header( call->get_short_name(), call->get_call_num(), call->get_talkgroup_display(), call->get_freq());
-        BOOST_LOG_TRIVIAL(info) << loghdr << "\u001b[33mEnabling recording of TG not in Talkgroup File due to active supergroup patch\u001b[0m ";
-      }
-    }
+  if (!talkgroup && has_recordable_patch_member(sys, call->get_talkgroup())) {
+    override_record_unknown = true;
+    std::string loghdr = log_header( call->get_short_name(), call->get_call_num(), call->get_talkgroup_display(), call->get_freq());
+    BOOST_LOG_TRIVIAL(info) << loghdr << "\u001b[33mEnabling recording of TG not in Talkgroup File due to eligible active supergroup patch member\u001b[0m ";
   }
 
   if (!talkgroup && (sys->get_record_unknown() == false) && override_record_unknown == false) {

@@ -11,6 +11,25 @@ D -.->|No| F[Do nothing.\n The Recorder will notice the \ndifferent Talkgroup an
 G -.-> H["start_recording()"]
 ```
 
+### Unknown talkgroup patch eligibility
+
+An unknown talkgroup can bypass `recordUnknown: false` only
+through a known member with priority other than `-1` whose CSV encryption mode
+is allowed by `monitorEncrypted`. This check controls admission of new calls;
+it does not end an existing recording when a patch changes.
+
+Checks for a Linux build:
+
+- With `recordUnknown: false`, grant an unknown supergroup patched only to a
+  disabled member or to an `E`/`TE`/`DE` member with `monitorEncrypted: false`.
+  Expect no recorder assignment.
+- Add an enabled clear member to that patch and start a fresh call. Expect normal
+  recording; the excluded member must not prevent the valid member from qualifying.
+- Enable `monitorEncrypted` and repeat with an enabled encrypted member. Expect
+  the patch to qualify. A disabled member must still fail to qualify on its own.
+- Delete or expire the eligible patch member, then start a fresh call. Expect
+  the unknown supergroup to be rejected again.
+
 ```mermaid
 flowchart TD
 A1[Voice Channel] --> B1[Transmission Sink]
