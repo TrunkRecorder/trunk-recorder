@@ -11,6 +11,8 @@ jobs:
   trigger:
     name: Dispatch docs-updated to site repo
     runs-on: ubuntu-latest
+    # The dispatch uses SITE_REPO_PAT, nothing here needs the job token.
+    permissions: {}
 
     steps:
       - name: Trigger sync in trunkrecorder.github.io
