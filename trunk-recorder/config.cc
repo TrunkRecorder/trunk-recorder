@@ -624,11 +624,24 @@ bool load_config(string config_file, Config &config, gr::top_block_sptr &tb, std
         int analog_recorders = element.value("analogRecorders", 0);
         int dmr_recorders = element.value("dmrRecorders", 0);
 
+        // Keep source initialization errors separate from config field errors.
+        auto make_source = [&](const auto &...args) -> Source * {
+          try {
+            return new Source(args..., &config);
+          } catch (const std::exception &e) {
+            BOOST_LOG_TRIVIAL(error) << "Failed to initialize source " << source_count << " (" << driver << "): " << e.what();
+            return nullptr;
+          }
+        };
+
         if (driver == "sigmf") {
           string sigmf_data = element.value("sigmfData", "");
           string sigmf_meta = element.value("sigmfMeta", "");
           bool repeat = element.value("repeat", false);
-          source = new Source(sigmf_meta, sigmf_data, repeat, &config);
+          source = make_source(sigmf_meta, sigmf_data, repeat);
+          if (!source) {
+            return false;
+          }
         } else if (driver == "iqfile") {
           string iq_file = element.value("iqFile", "");
           string iq_type = element.value("iqType", "");
@@ -641,7 +654,10 @@ bool load_config(string config_file, Config &config, gr::top_block_sptr &tb, std
           }
           // Source ctor is (file, repeat, center, rate, cfg) — args were
           // mis-ordered, leaving iqfile sources with center=rate and rate=0.
-          source = new Source(iq_file, repeat, center, rate, &config);
+          source = make_source(iq_file, repeat, center, rate);
+          if (!source) {
+            return false;
+          }
           source->set_autotune_source(element.value("autoTune", false));
         } else {
 
@@ -698,7 +714,10 @@ bool load_config(string config_file, Config &config, gr::top_block_sptr &tb, std
             BOOST_LOG_TRIVIAL(info) << "Both PPM and Error should not be set at the same time. Setting Error to 0.";
             error = 0;
           }
-          source = new Source(center, rate, error, driver, device, &config);
+          source = make_source(center, rate, error, driver, device);
+          if (!source) {
+            return false;
+          }
 
           // SoapySDRPlay3 quirk: autogain must be disabled before any of the gains can be set
           if (source->get_device().find("sdrplay") != std::string::npos) {
