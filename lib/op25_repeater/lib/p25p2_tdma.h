@@ -94,6 +94,7 @@ private:
 	long cached_src_id;
 	long cached_grp_id;
 	uint64_t cached_id_timestamp;
+	bool cached_ids_ended; // voice ended (MAC_END_PTT / MAC_HANGTIME) and no MAC_PTT or Group Voice Channel User since
 	std::array<std::vector<uint8_t>, 10> alias_buffer;
 	const op25_audio& op25audio;
     log_ts& logts;
