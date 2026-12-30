@@ -175,6 +175,7 @@ int main(int argc, char **argv) {
     stop_plugins();
   } else {
     BOOST_LOG_TRIVIAL(error) << "Unable to setup a System to record, exiting..." << std::endl;
+    exit_code = EXIT_FAILURE;
   }
 
   return exit_code;
