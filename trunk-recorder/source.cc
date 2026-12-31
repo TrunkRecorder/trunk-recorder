@@ -1,5 +1,6 @@
 #include "source.h"
 #include "formatter.h"
+#include "usb_reset.h"
 
 using json = nlohmann::json;
 
@@ -334,6 +335,16 @@ bool Source::got_samples() {
     return recorder_selector->got_samples();
   }
   return true;
+}
+
+bool Source::usb_reset(std::string &message) {
+  if (driver != "osmosdr") {
+    message = "not an osmosdr source";
+    return false;
+  }
+  // As in the constructor: a bare serial number or index means an rtl device.
+  std::string args = (!device.empty() && isdigit(device[0])) ? "rtl=" + device : device;
+  return usb_reset_rtlsdr(args, message);
 }
 
 std::string Source::get_driver() {

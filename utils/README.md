@@ -47,3 +47,18 @@ In a directory with a config.json file you want to test, run this command. It wi
 `docker run --devices "/dev/bus/usb:/dev/bus/usb:rwm" --ulimit core=-1 -v ${PWD}:/app  -v /var/run/dbus:/var/run/dbus -v /var/run/avahi-daemon/socket:/var/run/avahi-daemon/socket -it tr-arch-aur /bin/bash` 
 
 If you want to capture a core dump: https://stackoverflow.com/questions/28335614/how-to-generate-core-file-in-docker-container
+
+# Simulating a stalled RTL-SDR
+
+`rtlsdr-wedge.py` makes an RTL-SDR stop sending samples while it stays plugged in, as a wedged
+dongle does: it holds the chip's bulk endpoint in reset, beside the driver that has it open.
+Trunk Recorder then logs that the source stopped receiving samples, resets the dongle's USB
+device and exits; started again, it opens the dongle as usual.
+
+`utils/rtlsdr-wedge.py` lists the RTL-SDR dongles and their USB port paths.
+
+`utils/rtlsdr-wedge.py 1-8.4` wedges the dongle at USB port 1-8.4, and
+`utils/rtlsdr-wedge.py 1-8.4 --release` lets it stream again.
+
+A dongle wedged this way also streams again when it is simply opened again; a real wedge often
+doesn't until its USB device is reset, which is why Trunk Recorder resets it before exiting.
